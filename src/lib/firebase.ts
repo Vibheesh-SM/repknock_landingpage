@@ -4,14 +4,17 @@ import { getFirestore, type Firestore } from 'firebase/firestore';
 import { getAnalytics, isSupported as isAnalyticsSupported, type Analytics } from 'firebase/analytics';
 
 const firebaseConfig = {
-  apiKey: import.meta.env.VITE_FIREBASE_API_KEY,
-  authDomain: import.meta.env.VITE_FIREBASE_AUTH_DOMAIN,
-  databaseURL: import.meta.env.VITE_FIREBASE_DATABASE_URL,
-  projectId: import.meta.env.VITE_FIREBASE_PROJECT_ID,
-  storageBucket: import.meta.env.VITE_FIREBASE_STORAGE_BUCKET,
-  messagingSenderId: import.meta.env.VITE_FIREBASE_MESSAGING_SENDER_ID,
-  appId: import.meta.env.VITE_FIREBASE_APP_ID,
-  measurementId: import.meta.env.VITE_FIREBASE_MEASUREMENT_ID,
+  apiKey: import.meta.env.VITE_FIREBASE_API_KEY || 'AIzaSyD8VNtmBweTNjTrvdFbM7P09LLS6SCjGeI',
+  authDomain: import.meta.env.VITE_FIREBASE_AUTH_DOMAIN || 'repknock-enrollment.firebaseapp.com',
+  databaseURL:
+    import.meta.env.VITE_FIREBASE_DATABASE_URL ||
+    'https://repknock-enrollment-default-rtdb.asia-southeast1.firebasedatabase.app',
+  projectId: import.meta.env.VITE_FIREBASE_PROJECT_ID || 'repknock-enrollment',
+  storageBucket:
+    import.meta.env.VITE_FIREBASE_STORAGE_BUCKET || 'repknock-enrollment.firebasestorage.app',
+  messagingSenderId: import.meta.env.VITE_FIREBASE_MESSAGING_SENDER_ID || '815324769691',
+  appId: import.meta.env.VITE_FIREBASE_APP_ID || '1:815324769691:web:abd9981902218c9475c53e',
+  measurementId: import.meta.env.VITE_FIREBASE_MEASUREMENT_ID || 'G-6F0MEX1N5R',
 };
 
 let app: FirebaseApp | null = null;

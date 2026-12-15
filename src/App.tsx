@@ -44,9 +44,24 @@ export function App() {
 
   const handleSignIn = async () => {
     try {
-      await signInWithGoogle();
-    } catch {
-      // Ignore popup closed / cancelled by user
+      const user = await signInWithGoogle();
+      if (!user && typeof window !== 'undefined') {
+        const { getFirebaseAuth } = await import('./lib/firebase');
+        if (!getFirebaseAuth()) {
+          window.alert('Firebase Auth is not configured in this build.');
+        }
+      }
+    } catch (err: unknown) {
+      const code =
+        typeof err === 'object' && err !== null && 'code' in err
+          ? String((err as { code?: unknown }).code)
+          : '';
+      if (code === 'auth/popup-closed-by-user' || code === 'auth/cancelled-popup-request') {
+        return;
+      }
+      const message =
+        err instanceof Error ? err.message : 'Google sign-in failed. Check Firebase settings.';
+      window.alert(message);
     }
   };
 

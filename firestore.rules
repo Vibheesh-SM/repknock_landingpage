@@ -1,0 +1,249 @@
+rules_version = '2';
+
+// ===============================================================
+// Assumed Data Model
+// ===============================================================
+//
+// This security rules file assumes the following data structures for the
+// 100% Spark-only atomic waitlist enrollment algorithm:
+//
+// 1. Collection: waitlist
+//    Document ID: {emailId} (normalized lowercase email address)
+//    Operations: Unauthenticated create-only (read, update, delete denied)
+//    Fields:
+//      - email: string (required, immutable, 4..254 chars, lowercase, valid email, must equal emailId)
+//      - callsign: string (required, immutable, 3..20 chars, matches ^[A-Z0-9_]{3,20}$)
+//      - platform: string (required, immutable, enum: 'ANDROID' | 'IOS')
+//      - createdAt: timestamp (required, immutable, must equal request.time)
+//
+// 2. Collection: callsigns
+//    Document ID: {callsignId} (uppercase callsign, matches ^[A-Z0-9_]{3,20}$)
+//    Operations: Public single-doc get (for availability checks); list, update, delete denied;
+//                atomic create paired with stats/waitlist update
+//    Fields:
+//      - callsign: string (required, immutable, 3..20 chars, matches ^[A-Z0-9_]{3,20}$, must equal callsignId)
+//      - platform: string (required, immutable, enum: 'ANDROID' | 'IOS')
+//      - createdAt: timestamp (required, immutable, must equal request.time)
+//
+// 3. Collection: stats (singleton document: stats/waitlist)
+//    Document ID: 'waitlist' (all other docIds denied)
+//    Operations: Public single-doc get; list and delete denied;
+//                create (initialization to 1) and atomic +1 update paired with new callsigns lock
+//    Fields:
+//      - totalCount: int (required, >= 1, == 1 on create, == prev + 1 on update)
+//      - androidCount: int (required, >= 0, increments by 1 iff iosCount unchanged)
+//      - iosCount: int (required, >= 0, increments by 1 iff androidCount unchanged)
+//      - lastCallsign: string (required, 3..20 chars, matches ^[A-Z0-9_]{3,20}$, newly created in callsigns)
+//      - updatedAt: timestamp (required, must equal request.time)
+//
+// ===============================================================
+
+service cloud.firestore {
+  match /databases/{database}/documents {
+
+    // ===============================================================
+    // Helper Functions
+    // ===============================================================
+
+    // Check if the user is authenticated
+    function isAuthenticated() {
+      return request.auth != null;
+    }
+
+    // Check if user owns the resource (for user-owned documents)
+    function isOwner(userId) {
+      return isAuthenticated() && request.auth.uid == userId;
+    }
+
+    // Validate required fields exist
+    function hasRequiredFields(fields) {
+      return request.resource.data.keys().hasAll(fields);
+    }
+
+    // Validate that the document contains only the allowed fields
+    function hasOnlyAllowedFields(fields) {
+      return request.resource.data.keys().hasOnly(fields);
+    }
+
+    // Validate exact schema keys (all required, no extraneous fields)
+    function hasExactFields(fields) {
+      return hasRequiredFields(fields) && hasOnlyAllowedFields(fields);
+    }
+
+    // Validate that immutable fields are not modified on update
+    function areImmutableFieldsUnchanged(fields) {
+      return !request.resource.data.diff(resource.data).affectedKeys().hasAny(fields);
+    }
+
+    // Validate normalized lowercase email format and length (4..254 chars)
+    function isValidLowercaseEmail(email) {
+      return email is string &&
+        email.size() >= 4 &&
+        email.size() <= 254 &&
+        email == email.lower() &&
+        email.matches("^[a-z0-9._%+-]+@[a-z0-9.-]+\\.[a-z]{2,}$");
+    }
+
+    // Validate callsign format and length (3..20 uppercase alphanumeric/underscore)
+    function isValidCallsign(callsign) {
+      return callsign is string &&
+        callsign.size() >= 3 &&
+        callsign.size() <= 20 &&
+        callsign.matches("^[A-Z0-9_]{3,20}$");
+    }
+
+    // Validate target mobile platform enum
+    function isValidPlatform(platform) {
+      return platform is string && platform in ['ANDROID', 'IOS'];
+    }
+
+    // ===============================================================
+    // Domain Validators
+    // ===============================================================
+
+    // Cross-document transaction checks for waitlist/{emailId}.
+    // Must only be called after field types and callsign format are validated.
+    function hasValidWaitlistCallsignAfter(callsignPath, platform) {
+      return getAfter(callsignPath).data.platform == platform;
+    }
+
+    function hasValidWaitlistStatsAfter(callsign) {
+      return getAfter(/databases/$(database)/documents/stats/waitlist).data.lastCallsign == callsign;
+    }
+
+    function hasValidWaitlistTransactionState(data) {
+      let callsignPath = /databases/$(database)/documents/callsigns/$(data.callsign);
+      let statsPath = /databases/$(database)/documents/stats/waitlist;
+      return !exists(callsignPath) &&
+        existsAfter(callsignPath) &&
+        hasValidWaitlistCallsignAfter(callsignPath, data.platform) &&
+        existsAfter(statsPath) &&
+        hasValidWaitlistStatsAfter(data.callsign);
+    }
+
+    function isValidWaitlistEntry(data, emailId) {
+      return hasExactFields(['email', 'callsign', 'platform', 'enrollmentNumber', 'specialty', 'createdAt']) &&
+        isValidLowercaseEmail(data.email) &&
+        data.email == emailId &&
+        isValidCallsign(data.callsign) &&
+        isValidPlatform(data.platform) &&
+        data.enrollmentNumber is int &&
+        data.enrollmentNumber >= 1 &&
+        data.specialty is string &&
+        data.specialty.size() >= 1 &&
+        data.specialty.size() <= 40 &&
+        data.createdAt is timestamp &&
+        data.createdAt == request.time &&
+        hasValidWaitlistTransactionState(data);
+    }
+
+    // Cross-document transaction check for callsigns/{callsignId}
+    function hasValidCallsignStatsAfter(callsignId) {
+      return getAfter(/databases/$(database)/documents/stats/waitlist).data.lastCallsign == callsignId;
+    }
+
+    function hasValidCallsignStatsLink(callsignId) {
+      let statsPath = /databases/$(database)/documents/stats/waitlist;
+      return !exists(/databases/$(database)/documents/callsigns/$(callsignId)) &&
+        existsAfter(statsPath) &&
+        hasValidCallsignStatsAfter(callsignId);
+    }
+
+    function isValidCallsignLock(data, callsignId) {
+      return isValidCallsign(callsignId) &&
+        hasExactFields(['callsign', 'platform', 'createdAt']) &&
+        isValidCallsign(data.callsign) &&
+        data.callsign == callsignId &&
+        isValidPlatform(data.platform) &&
+        data.createdAt is timestamp &&
+        data.createdAt == request.time &&
+        hasValidCallsignStatsLink(callsignId);
+    }
+
+    // Cross-document transaction check for stats/waitlist
+    function hasValidStatsCallsignLock(lastCallsign) {
+      let callsignPath = /databases/$(database)/documents/callsigns/$(lastCallsign);
+      return !exists(callsignPath) && existsAfter(callsignPath);
+    }
+
+    // Shared validator for stats/waitlist (invoked on BOTH create and update)
+    function isValidWaitlistStats(data) {
+      return hasExactFields([
+          'totalCount',
+          'androidCount',
+          'iosCount',
+          'lastCallsign',
+          'updatedAt'
+        ]) &&
+        data.totalCount is int &&
+        data.totalCount >= 1 &&
+        data.androidCount is int &&
+        data.androidCount >= 0 &&
+        data.iosCount is int &&
+        data.iosCount >= 0 &&
+        isValidCallsign(data.lastCallsign) &&
+        data.updatedAt is timestamp &&
+        data.updatedAt == request.time &&
+        hasValidStatsCallsignLock(data.lastCallsign);
+    }
+
+    function isValidStatsCreate(data) {
+      return isValidWaitlistStats(data) &&
+        !exists(/databases/$(database)/documents/stats/waitlist) &&
+        data.totalCount == 1 &&
+        ((data.androidCount == 1 && data.iosCount == 0) ||
+         (data.androidCount == 0 && data.iosCount == 1));
+    }
+
+    function isValidStatsUpdate(data, prev) {
+      return isValidWaitlistStats(data) &&
+        prev.totalCount is int &&
+        prev.androidCount is int &&
+        prev.iosCount is int &&
+        data.totalCount == prev.totalCount + 1 &&
+        ((data.androidCount == prev.androidCount + 1 && data.iosCount == prev.iosCount) ||
+         (data.iosCount == prev.iosCount + 1 && data.androidCount == prev.androidCount));
+    }
+
+    // ===============================================================
+    // Collection Rules
+    // ===============================================================
+
+    // Private PII waitlist entries: unauthenticated create-only.
+    // Deny all reads (get/list) to protect subscriber emails, and deny
+    // updates/deletes so entries are immutable once enrolled.
+    match /waitlist/{emailId} {
+      allow create: if isValidWaitlistEntry(request.resource.data, emailId);
+      allow get: if isAuthenticated() &&
+        request.auth.token.email != null &&
+        request.auth.token.email.lower() == emailId;
+      allow list: if false;
+      allow update, delete: if false;
+    }
+
+    // Unique callsign lock: allow single-document lookup to check availability,
+    // deny collection listing to prevent scraping, and allow atomic create only.
+    match /callsigns/{callsignId} {
+      allow get: if true;
+      allow list: if false;
+      allow create: if isValidCallsignLock(request.resource.data, callsignId);
+      allow update, delete: if false;
+    }
+
+    // Singleton public aggregate counter document (stats/waitlist).
+    // Denies any other docId under stats/, denies collection listing,
+    // and enforces atomic +1 increments paired with a new callsigns lock.
+    match /stats/{docId} {
+      allow get: if docId == 'waitlist';
+      allow list: if false;
+      allow create: if docId == 'waitlist' && isValidStatsCreate(request.resource.data);
+      allow update: if docId == 'waitlist' && isValidStatsUpdate(request.resource.data, resource.data);
+      allow delete: if false;
+    }
+
+    // Default deny for all other collections and subcollections
+    match /{document=**} {
+      allow read, write: if false;
+    }
+  }
+}

@@ -1,0 +1,175 @@
+@import "tailwindcss";
+
+@layer base {
+  /*
+   * GOLDEN RATIO COLOR SYSTEM (phi = 1.618034, Golden Angle = 137.508 deg)
+   * Proportion split: 61.8% Void/Surface | 23.6% Structure/Counterbalance | 14.6% Accent
+   * Accent sub-split: 61.8% Primary Orange (20 deg) | 23.6% Solar Amber (40 deg) | 14.6% Tint (69.1% L)
+   * Cool Counterbalance: 20 deg - 137.508 deg = 242.5 deg (Deep Obsidian-Indigo & Steel-Slate)
+   */
+  :root {
+    --font-display: 'Syne', sans-serif;
+    --font-heading: 'Space Grotesk', sans-serif;
+    --font-mono: 'JetBrains Mono', monospace;
+
+    /* Golden Ratio Alpha / Luminance Steps (phi^-n) */
+    --phi-1: 0.618;
+    --phi-2: 0.382;
+    --phi-3: 0.236;
+    --phi-4: 0.146;
+    --phi-5: 0.090;
+    --phi-6: 0.056;
+
+    /* 61.8% Dominant Canvas — Obsidian tinted at Golden Angle 242.5 deg */
+    --bg-obsidian: #050509;
+    --bg-surface: #0A0B14;
+    --bg-elevated: #111322;
+
+    /* 23.6% Supporting Ink, Borders & Cool Counterbalance (242.5 deg) */
+    --ink-primary: #F5F6FA;
+    --ink-secondary: #B4B9D6;
+    --ink-muted: #767CA3;
+    --counter-indigo: #5E68B8;
+    --counter-indigo-soft: #8A93D6;
+    --border-subtle: rgba(180, 185, 214, 0.09);
+    --border-medium: rgba(180, 185, 214, 0.146);
+
+    /* 14.6% Primary Brand Accent & Warm Harmonics (Anchor: 20 deg Orange) */
+    --accent-orange: #FF5500;
+    --accent-orange-deep: #D94800;
+    --accent-orange-tint: #FF9661;
+    --accent-amber: #FFAA00;
+    --accent-ember: #2E1105;
+    --accent-crimson: #FF3333;
+  }
+
+  html {
+    background-color: var(--bg-obsidian);
+    color: var(--ink-primary);
+  }
+
+  body {
+    font-family: var(--font-heading);
+    background-color: var(--bg-obsidian);
+    color: var(--ink-primary);
+    overflow-x: hidden;
+    -webkit-font-smoothing: antialiased;
+  }
+
+  h1, h2, h3, h4, .font-display {
+    font-family: var(--font-display);
+    letter-spacing: -0.03em;
+    font-weight: 800;
+  }
+
+  .font-mono-code {
+    font-family: var(--font-mono);
+  }
+}
+
+/* Golden-Ratio Obsidian Card & Button Tokens */
+.neo-blue-card {
+  border: 1px solid var(--border-subtle);
+  border-radius: 16px;
+  background-color: rgba(10, 11, 20, 0.854);
+  backdrop-filter: blur(12px);
+  box-shadow: 0 20px 40px -15px rgba(5, 5, 9, 0.764);
+}
+
+.neo-blue-card-lg {
+  border: 1px solid rgba(255, 85, 0, 0.236);
+  border-radius: 20px;
+  background-color: rgba(10, 11, 20, 0.91);
+  backdrop-filter: blur(16px);
+  box-shadow: 0 24px 60px -15px rgba(255, 85, 0, 0.146);
+}
+
+.neo-blue-btn {
+  border: 1px solid rgba(245, 246, 250, 0.146);
+  border-radius: 10px;
+  box-shadow: 0 8px 24px -6px rgba(255, 85, 0, 0.382);
+  transition: transform 0.18s cubic-bezier(0.16, 1, 0.3, 1), filter 0.18s ease, box-shadow 0.18s ease;
+  font-weight: 700;
+  letter-spacing: 0.02em;
+}
+
+.neo-blue-btn:hover {
+  transform: translateY(-1px);
+  box-shadow: 0 12px 28px -6px rgba(255, 85, 0, 0.618);
+  filter: brightness(1.06);
+}
+
+.neo-blue-btn:active {
+  transform: translateY(1px);
+}
+
+.neo-white-btn {
+  border: 1px solid var(--border-medium);
+  border-radius: 10px;
+  transition: transform 0.18s ease, background-color 0.18s ease, border-color 0.18s ease;
+  font-weight: 700;
+}
+
+.neo-white-btn:hover {
+  transform: translateY(-1px);
+  border-color: rgba(255, 85, 0, 0.618);
+}
+
+/* Kinetic Gradient Text (Golden Ratio stops: 0% -> 38.2% -> 61.8% -> 100%) */
+.text-gradient-electric {
+  background: linear-gradient(135deg, #F5F6FA 0%, #FF9661 38.2%, #FFAA00 61.8%, #FF5500 100%);
+  -webkit-background-clip: text;
+  -webkit-text-fill-color: transparent;
+}
+
+.glow-blue {
+  box-shadow: 0 0 40px -8px rgba(255, 85, 0, 0.382);
+}
+
+.glow-blue-subtle {
+  box-shadow: 0 0 24px -6px rgba(255, 85, 0, 0.236);
+}
+
+/* Subtle Architectural Grid (Golden-Angle Counterbalance Hairlines) */
+.bg-tech-grid {
+  background-size: 40px 40px;
+  background-image:
+    linear-gradient(to right, rgba(180, 185, 214, 0.034) 1px, transparent 1px),
+    linear-gradient(to bottom, rgba(180, 185, 214, 0.034) 1px, transparent 1px);
+}
+
+.bg-circuit-dots {
+  background-size: 24px 24px;
+  background-image: radial-gradient(rgba(255, 85, 0, 0.146) 1px, transparent 1px);
+}
+
+/* Smooth Infinite Ticker */
+@keyframes marquee {
+  0% { transform: translateX(0%); }
+  100% { transform: translateX(-50%); }
+}
+
+.animate-marquee {
+  display: flex;
+  width: 200%;
+  animation: marquee 28s linear infinite;
+}
+
+.animate-marquee:hover {
+  animation-play-state: paused;
+}
+
+/* Clean Scrollbar */
+::-webkit-scrollbar {
+  width: 8px;
+}
+::-webkit-scrollbar-track {
+  background: var(--bg-obsidian);
+}
+::-webkit-scrollbar-thumb {
+  background: #23263B;
+  border-radius: 4px;
+}
+::-webkit-scrollbar-thumb:hover {
+  background: var(--accent-orange);
+}

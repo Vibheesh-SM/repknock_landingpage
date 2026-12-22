@@ -31,6 +31,10 @@ function Gyms({ gyms }: { gyms: { data: Gym[] | null; error: string | null; relo
   const [draft, setDraft] = useState<GymDraft | null>(null);
   const [members, setMembers] = useState<string | null>(null);
   const { busy, msg, run } = useAction();
+  // The pins as they were when a save went through. Until a reload brings new ones they may be old, and
+  // a save from them would write an old pin back.
+  const [outdated, setOutdated] = useState<Pin[] | null>(null);
+  const pinsReady = pins.data !== null && pins.data !== outdated && !pins.error;
 
   const save = () => {
     if (!draft) return;
@@ -55,6 +59,7 @@ function Gyms({ gyms }: { gyms: { data: Gym[] | null; error: string | null; relo
       await rpc('admin_set_gym_owners', { p_gym: id, p_emails: owners });
       await rpc('admin_set_gym_location', { p_gym: id, p_lat: pin.lat, p_lon: pin.lon });
       setDraft(null);
+      setOutdated(pins.data);
       gyms.reload();
       pins.reload();
     }, 'Saved.');
@@ -85,42 +90,45 @@ function Gyms({ gyms }: { gyms: { data: Gym[] | null; error: string | null; relo
         {draft && (
           <div className="space-y-2 border-y border-(--border-medium) py-3">
             <h4 className="text-sm">{draft.id ? 'Edit gym' : 'New gym'}</h4>
-            <div className="grid gap-2 md:grid-cols-4">
-              <Field label="Name">
-                <input className={INPUT} value={draft.name} onChange={(e) => setDraft({ ...draft, name: e.target.value })} />
+            {/* Locked while saving: what is typed then would be dropped when the draft closes. */}
+            <fieldset disabled={busy} className="min-w-0 space-y-2">
+              <div className="grid gap-2 md:grid-cols-4">
+                <Field label="Name">
+                  <input className={INPUT} value={draft.name} onChange={(e) => setDraft({ ...draft, name: e.target.value })} />
+                </Field>
+                <Field label="City">
+                  <input className={INPUT} value={draft.city} onChange={(e) => setDraft({ ...draft, city: e.target.value })} />
+                </Field>
+                <Field label="State">
+                  <select className={INPUT} value={draft.state} onChange={(e) => setDraft({ ...draft, state: e.target.value, district: '' })}>
+                    {STATES.map((s) => (
+                      <option key={s.code} value={s.code}>
+                        {s.name}
+                      </option>
+                    ))}
+                  </select>
+                </Field>
+                <Field label="District code (optional)">
+                  <input className={INPUT} value={draft.district} onChange={(e) => setDraft({ ...draft, district: e.target.value.toUpperCase() })} placeholder="MH-PUNE" />
+                </Field>
+              </div>
+              <Field label="Address">
+                <input className={INPUT} value={draft.address} onChange={(e) => setDraft({ ...draft, address: e.target.value })} />
               </Field>
-              <Field label="City">
-                <input className={INPUT} value={draft.city} onChange={(e) => setDraft({ ...draft, city: e.target.value })} />
+              <Field label="Owner Gmail addresses (comma separated). The owner signs in with that Google account to manage the gym.">
+                <input className={INPUT} value={draft.owners} onChange={(e) => setDraft({ ...draft, owners: e.target.value })} />
               </Field>
-              <Field label="State">
-                <select className={INPUT} value={draft.state} onChange={(e) => setDraft({ ...draft, state: e.target.value, district: '' })}>
-                  {STATES.map((s) => (
-                    <option key={s.code} value={s.code}>
-                      {s.name}
-                    </option>
-                  ))}
-                </select>
+              <Field label="Map pin for Near me: latitude, longitude (copy from Google Maps). Leave blank to hide the gym from Near me.">
+                <input className={INPUT} value={draft.pin} onChange={(e) => setDraft({ ...draft, pin: e.target.value })} placeholder="18.5204, 73.8567" />
               </Field>
-              <Field label="District code (optional)">
-                <input className={INPUT} value={draft.district} onChange={(e) => setDraft({ ...draft, district: e.target.value.toUpperCase() })} placeholder="MH-PUNE" />
-              </Field>
-            </div>
-            <Field label="Address">
-              <input className={INPUT} value={draft.address} onChange={(e) => setDraft({ ...draft, address: e.target.value })} />
-            </Field>
-            <Field label="Owner Gmail addresses (comma separated). The owner signs in with that Google account to manage the gym.">
-              <input className={INPUT} value={draft.owners} onChange={(e) => setDraft({ ...draft, owners: e.target.value })} />
-            </Field>
-            <Field label="Map pin for Near me: latitude, longitude (copy from Google Maps). Leave blank to hide the gym from Near me.">
-              <input className={INPUT} value={draft.pin} onChange={(e) => setDraft({ ...draft, pin: e.target.value })} placeholder="18.5204, 73.8567" />
-            </Field>
-            <label className="flex items-center gap-2 text-sm">
-              <input type="checkbox" checked={draft.active} onChange={(e) => setDraft({ ...draft, active: e.target.checked })} /> Open (players can pick it and
-              join its events)
-            </label>
+              <label className="flex items-center gap-2 text-sm">
+                <input type="checkbox" checked={draft.active} onChange={(e) => setDraft({ ...draft, active: e.target.checked })} /> Open (players can pick it and
+                join its events)
+              </label>
+            </fieldset>
             <div className="flex gap-2">
               {/* Waits for the pins: saving with a blank pin would clear the stored one. */}
-              <button type="button" className={PRIMARY} onClick={save} disabled={busy || draft.name.trim().length < 2 || pins.data === null}>
+              <button type="button" className={PRIMARY} onClick={save} disabled={busy || draft.name.trim().length < 2 || !pinsReady}>
                 Save
               </button>
               <button type="button" className={GHOST} disabled={busy} onClick={() => setDraft(null)}>
@@ -131,7 +139,7 @@ function Gyms({ gyms }: { gyms: { data: Gym[] | null; error: string | null; relo
         )}
         <LoadState data={gyms.data} error={gyms.error} />
         <LoadState data={pins.data} error={pins.error} />
-        {pins.error && (
+        {(gyms.error || pins.error) && (
           <button
             type="button"
             className={GHOST}
@@ -171,7 +179,7 @@ function Gyms({ gyms }: { gyms: { data: Gym[] | null; error: string | null; relo
                 '',
                 (g) => (
                   <span className="flex gap-2">
-                    <button type="button" className={GHOST} disabled={busy || pins.data === null} onClick={() => edit(g)}>
+                    <button type="button" className={GHOST} disabled={busy || !pinsReady} onClick={() => edit(g)}>
                       Edit
                     </button>
                     <button type="button" className={GHOST} onClick={() => setMembers(members === g.id ? null : g.id)}>
@@ -326,57 +334,59 @@ function Events({ gyms }: { gyms: Gym[] }) {
         {draft && (
           <div className="space-y-2 border-y border-(--border-medium) py-3">
             <h4 className="text-sm">{draft.id ? 'Edit event (only before it starts)' : 'New event'}</h4>
-            <div className="grid gap-2 md:grid-cols-3">
-              <Field label="Title">
-                <input className={INPUT} value={draft.title} onChange={(e) => setDraft({ ...draft, title: e.target.value })} placeholder="Iron Temple Push-up Week" />
-              </Field>
-              <Field label="Where">
-                <select className={INPUT} value={draft.gym} disabled={draft.id !== null} onChange={(e) => setDraft({ ...draft, gym: e.target.value })}>
-                  <option value="">All India</option>
-                  {gyms.map((g) => (
-                    <option key={g.id} value={g.id}>
-                      {g.name} (members only)
-                    </option>
-                  ))}
-                </select>
-              </Field>
-              <Field label="Format">
-                <select className={INPUT} value={draft.kind} disabled={draft.id !== null} onChange={(e) => setDraft({ ...draft, kind: e.target.value as EventDraft['kind'] })}>
-                  <option value="event">Event: most ranked wins in the window</option>
-                  <option value="bracket">Knockout: seeded by rank, one match per round</option>
-                </select>
-              </Field>
-            </div>
-            {draft.kind === 'bracket' && (
-              <Muted>
-                Sign-up closes at the start. Max players (2 to 256) sets the number of rounds; the end is the start plus one window per round. In each round both
-                players tap Play my match; a no-show loses by walkover, and a draw or an unplayed match goes to the higher seed. Places: 1, 2, 3 (both semi-final
-                losers), 5 ...
-              </Muted>
-            )}
-            <Field label="Description">
-              <input className={INPUT} value={draft.description} onChange={(e) => setDraft({ ...draft, description: e.target.value })} />
-            </Field>
-            <div className="grid gap-2 md:grid-cols-3">
-              <Field label="Starts">
-                <input className={INPUT} type="datetime-local" value={draft.starts} onChange={(e) => setDraft({ ...draft, starts: e.target.value })} />
-              </Field>
-              {draft.kind === 'event' ? (
-                <Field label="Ends (at most 31 days later)">
-                  <input className={INPUT} type="datetime-local" value={draft.ends} onChange={(e) => setDraft({ ...draft, ends: e.target.value })} />
+            <fieldset disabled={busy} className="min-w-0 space-y-2">
+              <div className="grid gap-2 md:grid-cols-3">
+                <Field label="Title">
+                  <input className={INPUT} value={draft.title} onChange={(e) => setDraft({ ...draft, title: e.target.value })} placeholder="Iron Temple Push-up Week" />
                 </Field>
-              ) : (
-                <Field label="Hours per round (1 to 72)">
-                  <input className={INPUT} inputMode="numeric" value={draft.roundHours} onChange={(e) => setDraft({ ...draft, roundHours: e.target.value.replace(/\D/g, '') })} />
+                <Field label="Where">
+                  <select className={INPUT} value={draft.gym} disabled={draft.id !== null} onChange={(e) => setDraft({ ...draft, gym: e.target.value })}>
+                    <option value="">All India</option>
+                    {gyms.map((g) => (
+                      <option key={g.id} value={g.id}>
+                        {g.name} (members only)
+                      </option>
+                    ))}
+                  </select>
                 </Field>
+                <Field label="Format">
+                  <select className={INPUT} value={draft.kind} disabled={draft.id !== null} onChange={(e) => setDraft({ ...draft, kind: e.target.value as EventDraft['kind'] })}>
+                    <option value="event">Event: most ranked wins in the window</option>
+                    <option value="bracket">Knockout: seeded by rank, one match per round</option>
+                  </select>
+                </Field>
+              </div>
+              {draft.kind === 'bracket' && (
+                <Muted>
+                  Sign-up closes at the start. Max players (2 to 256) sets the number of rounds; the end is the start plus one window per round. In each round both
+                  players tap Play my match; a no-show loses by walkover, and a draw or an unplayed match goes to the higher seed. Places: 1, 2, 3 (both semi-final
+                  losers), 5 ...
+                </Muted>
               )}
-              <Field label="Max players (optional)">
-                <input className={INPUT} inputMode="numeric" value={draft.max} onChange={(e) => setDraft({ ...draft, max: e.target.value.replace(/\D/g, '') })} />
+              <Field label="Description">
+                <input className={INPUT} value={draft.description} onChange={(e) => setDraft({ ...draft, description: e.target.value })} />
               </Field>
-            </div>
-            <Field label="Prizes: place:dumbbells or place:dumbbells+item_id, comma separated (e.g. 1:1000+aura_gold, 2:500)">
-              <input className={INPUT} value={draft.prizes} onChange={(e) => setDraft({ ...draft, prizes: e.target.value })} />
-            </Field>
+              <div className="grid gap-2 md:grid-cols-3">
+                <Field label="Starts">
+                  <input className={INPUT} type="datetime-local" value={draft.starts} onChange={(e) => setDraft({ ...draft, starts: e.target.value })} />
+                </Field>
+                {draft.kind === 'event' ? (
+                  <Field label="Ends (at most 31 days later)">
+                    <input className={INPUT} type="datetime-local" value={draft.ends} onChange={(e) => setDraft({ ...draft, ends: e.target.value })} />
+                  </Field>
+                ) : (
+                  <Field label="Hours per round (1 to 72)">
+                    <input className={INPUT} inputMode="numeric" value={draft.roundHours} onChange={(e) => setDraft({ ...draft, roundHours: e.target.value.replace(/\D/g, '') })} />
+                  </Field>
+                )}
+                <Field label="Max players (optional)">
+                  <input className={INPUT} inputMode="numeric" value={draft.max} onChange={(e) => setDraft({ ...draft, max: e.target.value.replace(/\D/g, '') })} />
+                </Field>
+              </div>
+              <Field label="Prizes: place:dumbbells or place:dumbbells+item_id, comma separated (e.g. 1:1000+aura_gold, 2:500)">
+                <input className={INPUT} value={draft.prizes} onChange={(e) => setDraft({ ...draft, prizes: e.target.value })} />
+              </Field>
+            </fieldset>
             <div className="flex gap-2">
               <button type="button" className={PRIMARY} onClick={save} disabled={busy || draft.title.trim().length < 3}>
                 Save

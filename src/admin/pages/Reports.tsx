@@ -31,15 +31,15 @@ export function Reports() {
   const [all, setAll] = useState(false);
   const { data, error, reload } = useLoad(() => rpc<Report[]>('admin_reports', { p_open_only: !all, p_limit: LIMIT }), [all]);
   const { busy, msg, run } = useAction();
-  // Rows resolved here; the reload brings new row objects.
-  const [sent, setSent] = useState<ReadonlySet<Report>>(new Set());
+  // Ids resolved here: they stay off even if a reload still lists them as open.
+  const [sent, setSent] = useState<ReadonlySet<number>>(new Set());
 
   const resolve = (r: Report) => {
     const note = window.prompt(`Resolve report #${r.id} about ${r.reported_name || r.reported_code}. What was done? (optional)`, '');
     if (note === null) return;
     void run(async () => {
       await rpc('admin_resolve_report', { p_id: r.id, p_note: note });
-      setSent((s) => new Set(s).add(r));
+      setSent((s) => new Set(s).add(r.id));
       reload();
     });
   };
@@ -102,7 +102,7 @@ export function Reports() {
                         {r.resolution ? `: ${r.resolution}` : ''}
                       </Long>
                     ) : (
-                      <button type="button" className={GHOST} disabled={busy || sent.has(r)} onClick={() => resolve(r)}>
+                      <button type="button" className={GHOST} disabled={busy || sent.has(r.id)} onClick={() => resolve(r)}>
                         Resolve
                       </button>
                     ),

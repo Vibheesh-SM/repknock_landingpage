@@ -101,6 +101,11 @@ function PlayerView({ id, onClose, onChanged }: { id: string; onClose?: () => vo
         </button>
       )}
       <LoadState data={p} error={error} />
+      {error && (
+        <button type="button" className={GHOST} onClick={reload}>
+          Try again
+        </button>
+      )}
       {p && (
         <>
           <div className="flex flex-wrap items-center gap-2">
@@ -361,8 +366,8 @@ function Moderation({ player: p, onDone }: { player: Player; onDone: () => void 
   const [item, setItem] = useState('');
   const [note, setNote] = useState('');
   const { busy, msg, run } = useAction();
-  // The player as it was when unban succeeded: until the reload replaces it, the button stays off.
-  const [unbanned, setUnbanned] = useState<Player | null>(null);
+  // The ban that was lifted here: the button stays off for it, even if a reload still shows it.
+  const [unbanned, setUnbanned] = useState<string | null>(null);
 
   const ban = () => {
     if (!confirm(`Ban ${p.name || p.shortCode}? They will not be able to duel or join events.`)) return;
@@ -375,7 +380,7 @@ function Moderation({ player: p, onDone }: { player: Player; onDone: () => void 
   const unban = () =>
     void run(async () => {
       await rpc('admin_unban', { p_player: p.id });
-      setUnbanned(p);
+      setUnbanned(p.banned);
       onDone();
     }, 'Unbanned.');
   const grant = () =>
@@ -394,7 +399,7 @@ function Moderation({ player: p, onDone }: { player: Player; onDone: () => void 
     <Card title="Ban and grant">
       <div className="flex flex-wrap items-end gap-2">
         {p.banned ? (
-          <button type="button" className={PRIMARY} disabled={busy || unbanned === p} onClick={unban}>
+          <button type="button" className={PRIMARY} disabled={busy || unbanned === p.banned} onClick={unban}>
             Unban
           </button>
         ) : (

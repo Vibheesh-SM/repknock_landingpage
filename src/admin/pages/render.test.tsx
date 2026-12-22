@@ -492,3 +492,86 @@ describe('Limits and failures', () => {
     expect(screen.queryByText(/may undercount earlier days/) !== null).toBe(said);
   });
 });
+
+/** The reload answers with a new object for the same row, still unchanged. */
+const same = (make: () => unknown) => () => make();
+
+describe('Latches survive a stale reload that brings new objects', () => {
+  it('keeps Unban off for the same ban', async () => {
+    answers.admin_player = same(() => ({ ...EMPTY_PLAYER, banned: '2026-12-20T00:00:00Z', banReason: 'video' }));
+    render(<PlayerPage id={ID} />);
+    fireEvent.click(await screen.findByRole('button', { name: 'Unban' }));
+    await vi.waitFor(() => expect(calls('admin_player')).toHaveLength(2));
+    await act(async () => {});
+    expect(button('Unban').disabled).toBe(true);
+  });
+
+  it.each([
+    ['report', Reports, 'admin_reports'],
+    ['bug report', BugReports, 'admin_bug_reports'],
+  ])('keeps Resolve off for the same %s', async (_, Page, fn) => {
+    answers[fn] = same(() => [{ id: 7, created_at: '2026-12-22T00:00:00Z', kind: 'bug', message: 'm', reason: 'name', context: null, resolved_at: null }]);
+    render(<Page />);
+    fireEvent.click(await screen.findByRole('button', { name: 'Resolve' }));
+    await vi.waitFor(() => expect(calls(fn)).toHaveLength(2));
+    await act(async () => {});
+    expect(button('Resolve').disabled).toBe(true);
+  });
+});
+
+describe('Gym drafts and reloads', () => {
+  const editButton = () => button('Edit');
+
+  it.each([
+    ['failed', () => Promise.reject(new Error('pins failed'))],
+    ['is still on its way', () => new Promise(() => {})],
+  ])('does not edit from the old pins when their reload after a save %s', async (_, second) => {
+    let n = 0;
+    answers.admin_gym_locations = () => (n++ === 0 ? [{ id: 'g1', lat: 1, lon: 2 }] : second());
+    answers.admin_gyms = () => [GYM];
+    answers.admin_save_gym = () => 'g1';
+    render(<GymsEvents />);
+    await vi.waitFor(() => expect(editButton().disabled).toBe(false));
+    fireEvent.click(editButton());
+    fireEvent.click(button('Save'));
+    await screen.findByText('Saved.');
+    await act(async () => {});
+    expect(editButton().disabled).toBe(true);
+  });
+
+  it('offers to try again when the gym list did not load', async () => {
+    let fail = true;
+    answers.admin_gyms = () => (fail ? Promise.reject(new Error('gyms failed')) : [GYM]);
+    render(<GymsEvents />);
+    const retry = await screen.findByRole('button', { name: 'Try again' });
+    fail = false;
+    fireEvent.click(retry);
+    expect(await screen.findByText('Old Gym')).toBeTruthy();
+    expect(screen.queryByRole('button', { name: 'Try again' })).toBeNull();
+  });
+
+  it.each([
+    ['New gym', 'Name', 'admin_save_gym'],
+    ['New event', 'Title', 'admin_save_tournament'],
+  ])('locks the fields of "%s" while it saves', async (open, label, fn) => {
+    answers[fn] = () => new Promise(() => {});
+    render(<GymsEvents />);
+    fireEvent.click(await screen.findByRole('button', { name: open }));
+    const field = screen.getByLabelText(label);
+    fireEvent.change(field, { target: { value: 'Iron Temple' } });
+    await vi.waitFor(() => expect(button('Save').disabled).toBe(false));
+    expect(field.matches(':disabled')).toBe(false);
+    fireEvent.click(button('Save'));
+    expect(field.matches(':disabled')).toBe(true);
+  });
+});
+
+it('offers to try again when a player did not load', async () => {
+  let fail = true;
+  answers.admin_player = () => (fail ? Promise.reject(new Error('player failed')) : EMPTY_PLAYER);
+  render(<PlayerPage id={ID} />);
+  const retry = await screen.findByRole('button', { name: 'Try again' });
+  fail = false;
+  fireEvent.click(retry);
+  expect(await screen.findByRole('region', { name: 'Profile' })).toBeTruthy();
+});

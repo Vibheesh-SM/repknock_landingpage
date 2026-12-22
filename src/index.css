@@ -1,4 +1,7 @@
 @import "tailwindcss";
+/* The admin page has its own stylesheet; keep its classes out of the public site's. */
+@source not "./admin";
+@source not "../admin";
 
 @layer base {
   /*

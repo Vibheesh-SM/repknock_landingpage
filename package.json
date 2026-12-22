@@ -7,11 +7,13 @@
     "dev": "vite",
     "build": "tsc -b && vite build",
     "lint": "oxlint",
-    "preview": "vite preview"
+    "preview": "vite preview",
+    "test": "vitest run"
   },
   "dependencies": {
     "@gsap/react": "^2.1.2",
     "@react-email/components": "^1.0.12",
+    "@supabase/supabase-js": "^2.120.0",
     "@tailwindcss/vite": "^4.3.5",
     "canvas-confetti": "^1.9.4",
     "clsx": "^2.1.1",
@@ -27,6 +29,7 @@
     "three": "^0.187.0"
   },
   "devDependencies": {
+    "@testing-library/react": "^16.3.3",
     "@types/canvas-confetti": "^1.9.0",
     "@types/node": "^24.19.2",
     "@types/react": "^19.3.0",
@@ -34,10 +37,12 @@
     "@types/three": "^0.187.0",
     "@vitejs/plugin-react": "^6.1.2",
     "autoprefixer": "^10.6.2",
+    "jsdom": "^31.3.0",
     "oxlint": "^1.90.0",
     "postcss": "^8.5.32",
     "tailwindcss": "^4.3.5",
     "typescript": "~7.0.2",
-    "vite": "^8.3.6"
+    "vite": "^8.3.6",
+    "vitest": "^5.1.0"
   }
 }

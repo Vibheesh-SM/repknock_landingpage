@@ -52,11 +52,14 @@ export function challengeCodeFromPath(path: string): string | null {
   return CODE.test(code) ? code : null;
 }
 
+/** One formatter for every row: making one for each call is slow in long tables. */
+const IST_FORMAT = new Intl.DateTimeFormat('en-IN', { timeZone: 'Asia/Kolkata', dateStyle: 'medium', timeStyle: 'short' });
+
 /** Every time on the page is India time, wherever the browser is. */
 export function fmtTime(v: unknown): string {
   if (typeof v !== 'string' && typeof v !== 'number') return '—';
   const d = new Date(v);
-  return Number.isNaN(d.getTime()) ? '—' : d.toLocaleString('en-IN', { timeZone: 'Asia/Kolkata', dateStyle: 'medium', timeStyle: 'short' });
+  return Number.isNaN(d.getTime()) ? '—' : IST_FORMAT.format(d);
 }
 
 /** IST is UTC+05:30 all year. */

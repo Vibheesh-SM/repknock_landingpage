@@ -217,6 +217,17 @@ describe('RepTimeline', () => {
     expect(screen.getByText('No data yet')).toBeTruthy();
   });
 
+  it('still draws the rows and a note when there are no reps but a note', () => {
+    render(<RepTimeline {...times} reps={[]} players={[players[0]!, { id: 'g', name: 'Ghost', note: 'recording, reps not stored' }]} />);
+    expect(screen.queryByText('No data yet')).toBeNull();
+    expect(screen.getByText('recording, reps not stored')).toBeTruthy();
+    expect(screen.getAllByText('Ghost').length).toBeGreaterThan(0);
+    // An empty walk: focus and the arrow keys must not throw.
+    const chart = screen.getByRole('group', { name: /Reps/ });
+    fireEvent.focus(chart);
+    fireEvent.keyDown(chart, { key: 'ArrowRight' });
+  });
+
   it('clamps reps to the axis, lists each in the table, and draws dropped ones hollow', () => {
     const reps = [rep('a', -500), rep('a', 75_000, false), rep('b', Number.NaN)];
     const { container } = render(<RepTimeline {...times} reps={reps} players={players} />);

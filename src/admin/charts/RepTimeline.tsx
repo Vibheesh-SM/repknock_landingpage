@@ -59,7 +59,8 @@ export function RepTimeline({
   const flat = rows.flatMap((row, r) => row.reps.map((rep) => ({ rep, r })));
   const { active, setActive, props } = useActive(flat.length);
   const title = 'Reps over the duel';
-  if (flat.length === 0) {
+  // A note (a ghost's recording) says why a row is empty, so the rows are still worth drawing.
+  if (flat.length === 0 && !rows.some((row) => row.note)) {
     return (
       <Figure title={title}>
         <NoData />

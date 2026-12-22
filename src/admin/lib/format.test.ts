@@ -99,6 +99,9 @@ describe('India time', () => {
     expect(new Date('2026-12-22T00:00:00Z').getTimezoneOffset()).not.toBe(-330);
     expect(fmtTime('2026-12-22T00:00:00Z')).toContain('5:30');
     expect(fmtTime('2026-12-22T20:00:00Z')).toContain('23 Dec');
+    // The same text toLocaleString gave, from one shared formatter.
+    for (const t of ['2026-12-22T00:00:00Z', '2026-01-05T18:45:00.123456+00:00', 0])
+      expect(fmtTime(t)).toBe(new Date(t).toLocaleString('en-IN', { timeZone: 'Asia/Kolkata', dateStyle: 'medium', timeStyle: 'short' }));
     expect(localToIso('2026-12-22T05:30')).toBe('2026-12-22T00:00:00.000Z');
     expect(localToIso('')).toBeNull();
     expect(isoToLocal('2026-12-21T20:00:00+00:00')).toBe('2026-12-22T01:30');

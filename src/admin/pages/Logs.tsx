@@ -3,7 +3,7 @@ import { useState } from 'react';
 
 import { Bars } from '../charts/Bars';
 import { pivotDays } from '../charts/scale';
-import { fmtTime } from '../lib/format';
+import { fmtTime, istDay } from '../lib/format';
 import { cursor, offset } from '../lib/paging';
 import { useLoad } from '../lib/useLoad';
 import { rpc } from '../supabase';
@@ -228,15 +228,17 @@ const bad = (text: string | null) => (
 function ServerErrors() {
   const [source, setSource] = useState('');
   const [n, setN] = useState(0);
-  const series = useLoad(() => rpc<{ day: string; source: string; n: number }[]>('admin_error_series', { p_days: 30 }), []);
+  // Errors are kept 90 days, so every source seen in that time can be picked; the chart shows the last 30.
+  const series = useLoad(() => rpc<{ day: string; source: string; n: number }[]>('admin_error_series', { p_days: 90 }), []);
   const cron = useLoad(() => rpc<CronRun[]>('admin_cron_failures', { p_limit: CRON_CAP }), []);
   const sources = [...new Set([...SOURCES, ...(series.data ?? []).map((r) => r.source)])];
+  const since = istDay(Date.parse(today()) - 29 * 86_400_000)!;
 
   return (
     <>
       <LoadState data={series.data} error={series.error} />
       {series.data && (
-        <PerDay title="Server errors per day by source, last 30 days" rows={series.data} keyOf={(r) => r.source} known={SOURCES} tone="error" />
+        <PerDay title="Server errors per day by source, last 30 days" rows={series.data.filter((r) => r.day >= since)} keyOf={(r) => r.source} known={SOURCES} tone="error" />
       )}
       <div className="flex flex-wrap items-end gap-2">
         <Choice label="Source" value={source} options={[['', 'all'], ...sources.map((s) => [s, s] as [string, string])]} onChange={setSource} />

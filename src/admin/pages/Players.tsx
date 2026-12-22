@@ -41,7 +41,9 @@ export function Players() {
           className="flex flex-wrap items-end gap-2"
           onSubmit={(e) => {
             e.preventDefault();
-            setQuery(q);
+            // The same text again asks again.
+            if (q === query) list.reload();
+            else setQuery(q);
           }}
         >
           <Field label="Search by name, player code (RA-…) or email" className="grow basis-60">

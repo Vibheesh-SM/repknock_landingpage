@@ -3,6 +3,7 @@ import { act, cleanup, fireEvent, render, screen, within } from '@testing-librar
 import { StrictMode } from 'react';
 import { afterAll, afterEach, beforeAll, beforeEach, describe, expect, it, vi } from 'vitest';
 
+import { istDay } from '../lib/format';
 import { rpc } from '../supabase';
 import { BugReports } from './BugReports';
 import { Config } from './Config';
@@ -326,6 +327,16 @@ describe('Players paging', () => {
     await vi.waitFor(() => expect(calls('admin_players').at(-1)).toEqual({ ...ASK, p_with_bots: true, p_offset: 0 }));
   });
 
+  it('asks again when the same text is searched again', async () => {
+    let n = 0;
+    answers.admin_players = () => [playerRow(n++)];
+    render(<Players />);
+    await screen.findByText('Member 0');
+    fireEvent.click(screen.getByRole('button', { name: 'Search' }));
+    expect(await screen.findByText('Member 1')).toBeTruthy();
+    expect(calls('admin_players')).toHaveLength(2);
+  });
+
   it('keeps the older pages while a player is open', async () => {
     answers.admin_players = (args) => (args.p_offset === 0 ? first() : [playerRow(100)]);
     answers.admin_player = () => EMPTY_PLAYER;
@@ -426,7 +437,7 @@ describe('Purchases', () => {
   });
 
   it('pages the transactions by offset, drops a repeat, and puts every loaded row in the CSV', async () => {
-    const many = (n: number) => ({ ...tx, order_id: `order-${n}` });
+    const many = (n: number) => ({ ...tx, created_at: at(n), order_id: `order-${n}` });
     answers.admin_transactions = (args) => (args.p_offset === 0 ? Array.from({ length: 1000 }, (_, i) => many(i)) : [many(999), many(1000)]);
     render(<Purchases />);
     expect(await screen.findByText(/CSV holds the 1000 rows loaded/)).toBeTruthy();
@@ -437,6 +448,27 @@ describe('Purchases', () => {
     expect(calls('admin_transactions')).toEqual([{ p_limit: 1000, p_offset: 0 }, { p_limit: 1000, p_offset: 1000 }]);
     fireEvent.click(screen.getByText('Download CSV'));
     await vi.waitFor(() => expect(calls('admin_log_export')).toEqual([{ p_kind: 'transactions', p_rows: 1001 }]));
+  });
+
+  it('shows a purchase once when its order id changed between two pages', async () => {
+    const rows = Array.from({ length: 1000 }, (_, i) => ({ ...tx, created_at: at(i), order_id: `order-${i}` }));
+    answers.admin_transactions = (args) => (args.p_offset === 0 ? rows : [{ ...rows[999]!, order_id: 'order-999..0' }]);
+    render(<Purchases />);
+    await screen.findByText(/CSV holds the 1000 rows loaded/);
+    fireEvent.click(screen.getByText('Older', { selector: 'button' }));
+    await screen.findByText('order-999..0');
+    expect(screen.queryByText('order-999')).toBeNull();
+  });
+
+  it('says what the CSV really holds when a product filter is on', async () => {
+    answers.admin_transactions = () =>
+      Array.from({ length: 1000 }, (_, i) => ({ ...tx, created_at: at(i), product_id: i < 3 ? 'coins' : 'pass' }));
+    render(<Purchases />);
+    await screen.findByText(/CSV holds the 1000 rows loaded/);
+    fireEvent.change(screen.getByLabelText('Product'), { target: { value: 'coins' } });
+    expect(screen.getByText('The CSV holds only the 3 coins rows among the 1000 loaded; load older ones to include theirs.')).toBeTruthy();
+    fireEvent.click(screen.getByText('Download CSV'));
+    await vi.waitFor(() => expect(calls('admin_log_export')).toEqual([{ p_kind: 'transactions', p_rows: 3 }]));
   });
 
   it('logs a CSV download', async () => {
@@ -1296,7 +1328,21 @@ describe('Logs: server errors', () => {
     expect(chart.querySelectorAll('tbody tr')).toHaveLength(30);
     fireEvent.change(screen.getByLabelText('Source'), { target: { value: 'new-thing' } });
     await vi.waitFor(() => expect(calls('admin_server_errors').at(-1)).toMatchObject({ p_source: 'new-thing', p_before_at: null }));
-    expect(calls('admin_error_series')).toEqual([{ p_days: 30 }]);
+    expect(calls('admin_error_series')).toEqual([{ p_days: 90 }]);
+  });
+
+  it('offers a source last seen 31 to 90 days ago, and charts only the last 30 days', async () => {
+    const ago = (days: number) => istDay(Date.now() - days * 86_400_000)!;
+    answers.admin_error_series = () => [
+      { day: ago(60), source: 'old-thing', n: 4 },
+      { day: ago(29), source: 'edge-thing', n: 2 },
+    ];
+    render(<Logs />);
+    sub('Server errors');
+    const chart = await screen.findByRole('figure', { name: /^Server errors per day by source/ });
+    await vi.waitFor(() => expect([...chart.querySelectorAll('li')].map((li) => li.textContent)).toContain('edge-thing'));
+    expect(chart.textContent).not.toContain('old-thing');
+    expect(within(screen.getByLabelText('Source')).getByRole('option', { name: 'old-thing' })).toBeTruthy();
   });
 
   it('lists failed cron runs, and says so when there are none', async () => {

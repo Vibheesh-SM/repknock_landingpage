@@ -32,10 +32,11 @@ export function Purchases() {
   const [product, setProduct] = useState('');
   const [bots, setBots] = useState(false);
   const [n, setN] = useState(0);
-  // The function pages by offset, 1000 rows at most; a row has no id of its own.
+  // The function pages by offset, 1000 rows at most; a row has no id of its own. The order id is left out
+  // of the key: a renewal changes it, and the row moving between two pages must still count once.
   const tx = usePaged((_: Tx | null, loaded) => rpc<Tx[]>('admin_transactions', { ...offset(loaded), p_limit: LIMIT }), [], {
     size: LIMIT,
-    keyOf: (t) => [t.created_at, t.player, t.product_id, t.order_id].join('|'),
+    keyOf: (t) => [t.created_at, t.player, t.product_id].join('|'),
   });
   const series = useLoad(() => rpc<{ day: string; purchases: number }[]>('admin_series', { p_days: 30 }), []);
   const { busy, msg, run } = useAction();
@@ -114,7 +115,13 @@ export function Purchases() {
               ]}
               empty="No purchases."
             />
-            {tx.partial && <Muted>The CSV holds the {tx.rows.length} rows loaded; load older ones to include them.</Muted>}
+            {tx.partial && (
+              <Muted>
+                {product
+                  ? `The CSV holds only the ${rows.length} ${product} rows among the ${tx.rows.length} loaded; load older ones to include theirs.`
+                  : `The CSV holds the ${tx.rows.length} rows loaded; load older ones to include them.`}
+              </Muted>
+            )}
           </>
         )}
         <Older list={tx} />

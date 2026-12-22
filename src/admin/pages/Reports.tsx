@@ -2,11 +2,14 @@ import { useState } from 'react';
 
 import { Bars } from '../charts/Bars';
 import { fmtTime } from '../lib/format';
+import { cursor } from '../lib/paging';
 import { useLoad } from '../lib/useLoad';
 import { rpc } from '../supabase';
 import { daySeries, today } from './days';
+import { BotsSwitch, Older } from './Paged';
 import { ActionMessage, Card, DataTable, GHOST, LoadState, Long, Mono, Pill } from './ui';
 import { useAction } from './useAction';
+import { usePaged } from './usePaged';
 
 type Report = {
   id: number;
@@ -24,12 +27,18 @@ type Report = {
 };
 
 const REASON: Record<string, string> = { cheating: 'Cheating', name: 'Bad name', harassment: 'Harassment', other: 'Other' };
-const LIMIT = 300;
 
 /** Player reports. Resolve one once it is handled; ban from the Players tab (search the player's code). */
 export function Reports() {
   const [all, setAll] = useState(false);
-  const { data, error, reload } = useLoad(() => rpc<Report[]>('admin_reports', { p_open_only: !all, p_limit: LIMIT }), [all]);
+  const [bots, setBots] = useState(false);
+  const list = usePaged(
+    (last: Report | null) =>
+      rpc<Report[]>('admin_reports', { p_open_only: !all, p_with_bots: bots, ...cursor(last && { at: last.created_at, id: String(last.id) }) }),
+    [all, bots],
+    { keyOf: (r) => String(r.id) },
+  );
+  const { data, error, reload, rows } = list;
   const { busy, msg, run } = useAction();
   const series = useLoad(() => rpc<{ day: string; reports: number }[]>('admin_series', { p_days: 30 }), []);
   // Ids resolved here: they stay off even if a reload still lists them as open.
@@ -50,6 +59,7 @@ export function Reports() {
         <label className="flex items-center gap-2 text-sm">
           <input type="checkbox" checked={all} onChange={(e) => setAll(e.target.checked)} /> Show resolved too
         </label>
+        <BotsSwitch on={bots} onChange={setBots} />
         <button
           type="button"
           className={GHOST}
@@ -82,7 +92,7 @@ export function Reports() {
         <>
           <Card title="Reports">
             <DataTable
-              rows={data}
+              rows={rows}
               columns={[
                 ['When', (r) => <Mono>{fmtTime(r.created_at)}</Mono>],
                 [
@@ -113,11 +123,11 @@ export function Reports() {
                 ],
               ]}
               empty={all ? 'No reports yet.' : 'No open reports.'}
-              cap={LIMIT}
             />
           </Card>
         </>
       )}
+      <Older list={list} />
     </div>
   );
 }

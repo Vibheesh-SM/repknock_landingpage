@@ -2,11 +2,14 @@ import { useState } from 'react';
 
 import { Bars } from '../charts/Bars';
 import { fmtTime, toCsv } from '../lib/format';
+import { cursor, offset } from '../lib/paging';
 import { useLoad } from '../lib/useLoad';
 import { rpc } from '../supabase';
 import { daySeries, today } from './days';
+import { BotsSwitch, Older, PagedList } from './Paged';
 import { ActionMessage, Card, DataTable, Field, GHOST, INPUT, LoadState, Long, Mono, Muted, Pill, PRIMARY } from './ui';
 import { useAction } from './useAction';
+import { usePaged } from './usePaged';
 
 type Tx = {
   created_at: string;
@@ -19,26 +22,29 @@ type Tx = {
   state: string;
   expires_at: string | null;
 };
-type Grant = { at: string; id: string; target: string | null; detail: { coins?: number; item?: string | null; reason?: string } | null };
+type Grant = { at: string; id: string; player: string; name: string | null; item: string | null; amount: number; source: string; note: string | null };
 
 const COLUMNS = ['created_at', 'updated_at', 'short_code', 'email', 'product_id', 'order_id', 'state', 'expires_at'] as const;
 const LIMIT = 1000;
-const GRANTS = 100;
 
-/** Every Play purchase the server verified, newest first (CSV for the accounts), and the hand grants. */
+/** Every Play purchase the server verified, newest first (CSV for the accounts), and every grant. */
 export function Purchases() {
   const [product, setProduct] = useState('');
-  const tx = useLoad(() => rpc<Tx[]>('admin_transactions', { p_limit: LIMIT, p_offset: 0 }), []);
-  // The server has no list of grants; its audit log has every grant made by hand.
-  const grants = useLoad(() => rpc<Grant[]>('admin_audit_log', { p_action: 'grant', p_limit: GRANTS }), []);
+  const [bots, setBots] = useState(false);
+  const [n, setN] = useState(0);
+  // The function pages by offset, 1000 rows at most; a row has no id of its own.
+  const tx = usePaged((_: Tx | null, loaded) => rpc<Tx[]>('admin_transactions', { ...offset(loaded), p_limit: LIMIT }), [], {
+    size: LIMIT,
+    keyOf: (t) => [t.created_at, t.player, t.product_id, t.order_id].join('|'),
+  });
   const series = useLoad(() => rpc<{ day: string; purchases: number }[]>('admin_series', { p_days: 30 }), []);
   const { busy, msg, run } = useAction();
 
-  const rows = (tx.data ?? []).filter((t) => !product || t.product_id === product);
-  const products = [...new Set((tx.data ?? []).map((t) => t.product_id))].sort();
+  const rows = tx.rows.filter((t) => !product || t.product_id === product);
+  const products = [...new Set(tx.rows.map((t) => t.product_id))].sort();
   const reload = () => {
     tx.reload();
-    grants.reload();
+    setN((x) => x + 1);
     series.reload();
   };
   const download = () =>
@@ -108,27 +114,34 @@ export function Purchases() {
               ]}
               empty="No purchases."
             />
-            {tx.data.length >= LIMIT && <Muted>Only the newest {LIMIT} are listed, and are in the CSV.</Muted>}
+            {tx.partial && <Muted>The CSV holds the {tx.rows.length} rows loaded; load older ones to include them.</Muted>}
           </>
         )}
+        <Older list={tx} />
       </Card>
-      <Card title="Grants made by hand">
-        <LoadState data={grants.data} error={grants.error} />
-        {grants.data && (
-          <DataTable
-            rows={grants.data}
-            columns={[
-              ['When', (g) => <Mono>{fmtTime(g.at)}</Mono>],
-              ['Player id', (g) => <Mono>{g.target ?? '—'}</Mono>],
-              ['Dumbbells', (g) => g.detail?.coins ?? 0],
-              ['Item', (g) => g.detail?.item ?? ''],
-              ['Reason', (g) => <Long>{g.detail?.reason}</Long>],
-            ]}
-            empty="No grants yet."
-            cap={GRANTS}
-          />
-        )}
-        <Muted>Event and season prizes are not listed here; they show on each player's page.</Muted>
+      <Card title="Grants">
+        <Muted>Hand grants, event and season prizes, and Play purchases. A negative amount was taken back.</Muted>
+        <BotsSwitch on={bots} onChange={setBots} />
+        <PagedList
+          key={JSON.stringify([bots, n])}
+          load={(last: Grant | null) => rpc<Grant[]>('admin_grants', { p_with_bots: bots, ...cursor(last) })}
+          keyOf={(g) => g.id}
+        >
+          {(grants) => (
+            <DataTable
+              rows={grants}
+              columns={[
+                ['When', (g) => <Mono>{fmtTime(g.at)}</Mono>],
+                ['Player', (g) => <Long>{g.name || g.player}</Long>],
+                ['Dumbbells', (g) => <Mono>{g.amount}</Mono>],
+                ['Item', (g) => g.item ?? ''],
+                ['Source', (g) => g.source],
+                ['Note', (g) => <Long>{g.note}</Long>],
+              ]}
+              empty="No grants yet."
+            />
+          )}
+        </PagedList>
       </Card>
     </div>
   );

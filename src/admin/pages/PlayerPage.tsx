@@ -32,6 +32,9 @@ type Player = {
   banned: string | null;
   banReason?: string | null;
   ranked?: unknown;
+  rankedGames?: number;
+  look?: unknown;
+  physique?: unknown;
   firstSignInAt: string | null;
   lastSignInAt: string | null;
   nearMe: boolean;
@@ -54,7 +57,7 @@ type Block = { player: string; name: string; createdAt: string };
 type Report = { id: number; name: string; reason: string; note: string | null; createdAt: string };
 type Entry = { at: string; id: string; source: string; kind: string; delta: number; day: string | null };
 
-/** The most rows the server sends for each list of the player page. Owned items are not capped. */
+/** The most rows the server sends for each list of the player page. */
 const CAP = 200;
 const DUEL_CAP = 20;
 const GHOST_CAP = 20;
@@ -135,7 +138,17 @@ function PlayerView({ id, onClose, onChanged }: { id: string; onClose?: () => vo
 
               {hasProfile ? <Moderation player={p} onDone={changed} /> : <Muted>No ban or grant: both need a profile.</Muted>}
 
+              <Card title="Look and physique">
+                <div className="grid gap-3 md:grid-cols-2">
+                  <Stored title="Look" value={p.look} />
+                  <Stored title="Physique" value={p.physique} />
+                </div>
+              </Card>
+
               <Card title="Rank">
+                <p className="text-sm">
+                  Ranked games: <b className="font-mono-code">{p.rankedGames ?? 0}</b>
+                </p>
                 {p.ranked ? (
                   <>
                     <p className="text-sm">{rankLabel(p.ranked)}</p>
@@ -162,6 +175,7 @@ function PlayerView({ id, onClose, onChanged }: { id: string; onClose?: () => vo
                     ['When', (x) => when(x.createdAt)],
                   ]}
                   empty="No items."
+                  cap={CAP}
                 />
               </Card>
 
@@ -292,6 +306,15 @@ function PlayerView({ id, onClose, onChanged }: { id: string; onClose?: () => vo
         </>
       )}
     </DuelHost>
+  );
+}
+
+function Stored({ title, value }: { title: string; value: unknown }) {
+  return (
+    <div className="min-w-0 space-y-1">
+      <h4 className="text-xs text-(--ink-muted)">{title}</h4>
+      {value ? <Json value={value} /> : <Muted>Not set.</Muted>}
+    </div>
   );
 }
 

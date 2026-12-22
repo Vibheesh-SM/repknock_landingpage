@@ -59,6 +59,9 @@ const EMPTY_PLAYER = {
   lastSeenAt: null,
   banned: null,
   banReason: null,
+  look: null,
+  physique: null,
+  rankedGames: 0,
   ranked: null,
   duels: [],
   purchases: [],
@@ -88,6 +91,9 @@ const NO_PROFILE = {
   lastSignInAt: null,
   shortCode: null,
   name: null,
+  look: null,
+  physique: null,
+  rankedGames: 0,
   isBot: null,
   banned: null,
   nearMe: false,
@@ -164,6 +170,33 @@ describe('PlayerPage', () => {
     expect(within(section('Friends')).getByText('Only the newest 200 are listed.')).toBeTruthy();
     expect(within(section('Duels')).getByText('Only the newest 20 are listed.')).toBeTruthy();
     expect(within(section('Purchases')).queryByText(/Only the newest/)).toBeNull();
+  });
+
+  it('pretty-prints the look and physique, shows the ranked games, and says when the owned items are cut', async () => {
+    const item = (i: number) => ({ itemId: `item_${i}`, source: 'buy', createdAt: null });
+    answers.admin_player = () => ({
+      ...EMPTY_PLAYER,
+      look: { hair: EVIL },
+      physique: { chest: 2 },
+      rankedGames: 17,
+      ownedItems: Array.from({ length: 200 }, (_, i) => item(i)),
+    });
+    render(<PlayerPage id={ID} />);
+    const card = await screen.findByRole('region', { name: 'Look and physique' });
+    const [look, physique] = [...card.querySelectorAll('pre')];
+    expect(look!.textContent).toContain('\n  "hair": "<img');
+    expect(physique!.textContent).toContain('\n  "chest": 2');
+    expect(document.querySelector('img')).toBeNull();
+    expect(within(section('Rank')).getByText('17')).toBeTruthy();
+    expect(within(section('Owned items')).getByText('Only the newest 200 are listed.')).toBeTruthy();
+  });
+
+  it('says a look and physique are not set, rather than printing null', async () => {
+    answers.admin_player = () => NO_PROFILE;
+    render(<PlayerPage id={ID} />);
+    const card = await screen.findByRole('region', { name: 'Look and physique' });
+    expect(within(card).getAllByText('Not set.')).toHaveLength(2);
+    expect(card.querySelector('pre')).toBeNull();
   });
 
   it('pages the timeline with the exact strings of the last row, once per click', async () => {
@@ -271,21 +304,125 @@ describe('Players', () => {
   });
 });
 
+const playerRow = (i: number, more: object = {}) => ({
+  id: `p${i}`, short_code: `RA-${i}`, name: `Member ${i}`, email: null, state_code: null, district_code: null, gym: null, banned_at: null, last_seen_at: null, ranked: null, is_bot: false, ...more,
+});
+
+describe('Players paging', () => {
+  const first = () => Array.from({ length: 100 }, (_, i) => playerRow(i));
+  const ASK = { p_query: '', p_with_bots: false, p_limit: 100 };
+
+  it('leaves bots out until asked, pages by offset and drops a repeat', async () => {
+    answers.admin_players = (args) => (args.p_offset === 0 ? first() : [playerRow(99), playerRow(100)]);
+    render(<Players />);
+    fireEvent.click(await screen.findByRole('button', { name: 'Older' }));
+    expect(await screen.findByText('Member 100')).toBeTruthy();
+    expect(screen.getAllByText('Member 99')).toHaveLength(1);
+    expect(calls('admin_players')).toEqual([{ ...ASK, p_offset: 0 }, { ...ASK, p_offset: 100 }]);
+    fireEvent.click(screen.getByLabelText('Include bots'));
+    await vi.waitFor(() => expect(calls('admin_players').at(-1)).toEqual({ ...ASK, p_with_bots: true, p_offset: 0 }));
+  });
+
+  it('keeps the older pages while a player is open', async () => {
+    answers.admin_players = (args) => (args.p_offset === 0 ? first() : [playerRow(100)]);
+    answers.admin_player = () => EMPTY_PLAYER;
+    render(<Players />);
+    fireEvent.click(await screen.findByRole('button', { name: 'Older' }));
+    fireEvent.click(await screen.findByRole('button', { name: 'Member 100' }));
+    fireEvent.click(await screen.findByRole('button', { name: 'Back to the list' }));
+    expect(screen.getByRole('button', { name: 'Member 100' })).toBeTruthy();
+    expect(calls('admin_players')).toHaveLength(2);
+  });
+});
+
+describe.each([
+  ['Reports', Reports, 'admin_reports', 'admin_resolve_report'],
+  ['Bug reports', BugReports, 'admin_bug_reports', 'admin_resolve_bug_report'],
+])('%s paging', (_, Page, fn, resolveFn) => {
+  const row = (id: number) => ({
+    id, created_at: at(id), reporter_code: `RA-${id}`, reported_code: 'RA-B', reported_name: 'B', reason: 'name', kind: 'bug', message: `message ${id}`, note: `message ${id}`, context: null, resolved_at: null,
+  });
+  const first = () => Array.from({ length: 100 }, (_, i) => row(i));
+  const ASK = { p_open_only: true, p_with_bots: false, p_before_at: null, p_before_id: null, p_limit: 100 };
+
+  it('asks for "Older" with the time string and the id as a string, and starts over for bots', async () => {
+    answers[fn] = (args) => (args.p_before_at === null ? first() : [row(100)]);
+    render(<Page />);
+    fireEvent.click(await screen.findByRole('button', { name: 'Older' }));
+    expect(await screen.findByText('message 100')).toBeTruthy();
+    expect(calls(fn)).toEqual([ASK, { ...ASK, p_before_at: at(99), p_before_id: '99' }]);
+    expect(screen.queryByRole('button', { name: 'Older' })).toBeNull();
+    fireEvent.click(screen.getByLabelText('Include bots'));
+    await vi.waitFor(() => expect(calls(fn).at(-1)).toEqual({ ...ASK, p_with_bots: true }));
+    await screen.findByText('message 0');
+    expect(screen.queryByText('message 100')).toBeNull();
+  });
+
+  it('keeps every row until the reload after a resolve arrives, then starts from the first page', async () => {
+    let arrive: (v: unknown) => void = () => {};
+    let firsts = 0;
+    answers[fn] = (args) => {
+      if (args.p_before_at !== null) return [row(100)];
+      return firsts++ === 0 ? first() : new Promise((resolve) => (arrive = resolve));
+    };
+    answers[resolveFn] = () => null;
+    render(<Page />);
+    fireEvent.click(await screen.findByRole('button', { name: 'Older' }));
+    await screen.findByText('message 100');
+    fireEvent.click(screen.getAllByRole('button', { name: 'Resolve' })[0]!);
+    await vi.waitFor(() => expect(calls(fn)).toHaveLength(3));
+    expect(screen.getByText('message 100')).toBeTruthy();
+    await act(async () => arrive(first()));
+    expect(screen.queryByText('message 100')).toBeNull();
+    expect(screen.getByRole('button', { name: 'Older' })).toBeTruthy();
+  });
+});
+
 describe('Purchases', () => {
   const tx = { created_at: '2026-12-22T00:00:00+00:00', updated_at: null, player: ID, short_code: 'RA-TEST', email: null, product_id: 'pass', order_id: '=1', state: 'active', expires_at: null };
 
   beforeEach(() => {
     answers.admin_transactions = () => [tx];
-    answers.admin_audit_log = () => [{ at: tx.created_at, id: '1', action: 'grant', target: ID, detail: { coins: 50, item: null, reason: EVIL } }];
+    answers.admin_grants = () => [{ at: tx.created_at, id: '1', player: ID, name: 'Grantee', item: null, amount: 50, source: 'admin', note: EVIL }];
     URL.createObjectURL = vi.fn(() => 'blob:x');
     URL.revokeObjectURL = vi.fn();
     vi.spyOn(HTMLAnchorElement.prototype, 'click').mockImplementation(() => {});
   });
 
-  it('lists hand grants from the audit log, and logs a CSV download', async () => {
+  const grant = (i: number) => ({ at: at(i), id: `g${i}`, player: ID, name: `Grantee ${i}`, item: null, amount: -5, source: 'tournament', note: null });
+  const GRANTS = { p_with_bots: false, p_before_at: null, p_before_id: null, p_limit: 100 };
+
+  it('lists every grant from the grant list, pages it, and leaves bots out until asked', async () => {
+    answers.admin_grants = (args) => (args.p_before_at === null ? Array.from({ length: 100 }, (_, i) => grant(i)) : [grant(100)]);
+    render(<Purchases />);
+    const grants = within(await screen.findByRole('region', { name: 'Grants' }));
+    fireEvent.click(await grants.findByRole('button', { name: 'Older' }));
+    expect(await grants.findByText('Grantee 100')).toBeTruthy();
+    expect(grants.getAllByText('tournament')).toHaveLength(101);
+    expect(calls('admin_grants')).toEqual([GRANTS, { ...GRANTS, p_before_at: at(99), p_before_id: 'g99' }]);
+    expect(calls('admin_audit_log')).toEqual([]);
+    fireEvent.click(grants.getByLabelText('Include bots'));
+    await vi.waitFor(() => expect(calls('admin_grants').at(-1)).toEqual({ ...GRANTS, p_with_bots: true }));
+  });
+
+  it('pages the transactions by offset, drops a repeat, and puts every loaded row in the CSV', async () => {
+    const many = (n: number) => ({ ...tx, order_id: `order-${n}` });
+    answers.admin_transactions = (args) => (args.p_offset === 0 ? Array.from({ length: 1000 }, (_, i) => many(i)) : [many(999), many(1000)]);
+    render(<Purchases />);
+    expect(await screen.findByText(/CSV holds the 1000 rows loaded/)).toBeTruthy();
+    // By text, not by role: a role query over a thousand rows takes seconds.
+    fireEvent.click(screen.getByText('Older', { selector: 'button' }));
+    await screen.findByText('order-1000');
+    expect(screen.queryByText(/CSV holds/)).toBeNull();
+    expect(calls('admin_transactions')).toEqual([{ p_limit: 1000, p_offset: 0 }, { p_limit: 1000, p_offset: 1000 }]);
+    fireEvent.click(screen.getByText('Download CSV'));
+    await vi.waitFor(() => expect(calls('admin_log_export')).toEqual([{ p_kind: 'transactions', p_rows: 1001 }]));
+  }, 20_000);
+
+  it('logs a CSV download', async () => {
     render(<Purchases />);
     expect(await screen.findByText(EVIL)).toBeTruthy();
-    expect(calls('admin_audit_log')).toEqual([{ p_action: 'grant', p_limit: 100 }]);
+    await screen.findByText('pass', { selector: 'td' });
     fireEvent.click(screen.getByRole('button', { name: 'Download CSV' }));
     await vi.waitFor(() => expect(calls('admin_log_export')).toEqual([{ p_kind: 'transactions', p_rows: 1 }]));
   });
@@ -682,7 +819,7 @@ describe('Duels', () => {
       { ...NO_FILTER, p_before_at: first[99]!.at, p_before_id: first[99]!.id },
     ]);
     expect(screen.queryByRole('button', { name: 'Older' })).toBeNull();
-  });
+  }, 20_000); // a hundred rows and role queries: slow when every test file runs at once
 
   it('shows the id of a player with no name', async () => {
     answers.admin_duels = () => [duelRow(1, { a_name: null, b_name: '' })];

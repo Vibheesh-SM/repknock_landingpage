@@ -1,10 +1,12 @@
 import { useState } from 'react';
 
 import { fmtTime } from '../lib/format';
-import { useLoad } from '../lib/useLoad';
+import { cursor } from '../lib/paging';
 import { rpc } from '../supabase';
+import { BotsSwitch, Older } from './Paged';
 import { ActionMessage, Card, DataTable, GHOST, LoadState, Long, Mono, Pill } from './ui';
 import { useAction } from './useAction';
+import { usePaged } from './usePaged';
 
 type BugReport = {
   id: number;
@@ -23,7 +25,6 @@ type PhoneError = { at?: unknown; where?: unknown; message?: unknown; fatal?: un
 
 const KIND: Record<string, string> = { bug: 'Bug', idea: 'Idea', other: 'Other' };
 const PHONE_KEYS = ['app', 'device', 'android', 'ram', 'screen', 'graphics', 'from'] as const;
-const LIMIT = 300;
 
 /**
  * Bug reports players send from the app. Newest first; open only unless "Show resolved too". The phone
@@ -31,7 +32,14 @@ const LIMIT = 300;
  */
 export function BugReports() {
   const [all, setAll] = useState(false);
-  const { data, error, reload } = useLoad(() => rpc<BugReport[]>('admin_bug_reports', { p_open_only: !all, p_limit: LIMIT }), [all]);
+  const [bots, setBots] = useState(false);
+  const list = usePaged(
+    (last: BugReport | null) =>
+      rpc<BugReport[]>('admin_bug_reports', { p_open_only: !all, p_with_bots: bots, ...cursor(last && { at: last.created_at, id: String(last.id) }) }),
+    [all, bots],
+    { keyOf: (r) => String(r.id) },
+  );
+  const { data, error, reload, rows } = list;
   const [open, setOpen] = useState<number | null>(null);
   const { busy, msg, run } = useAction();
   // Ids resolved here: they stay off even if a reload still lists them as open.
@@ -85,6 +93,7 @@ export function BugReports() {
         <label className="flex items-center gap-2 text-sm">
           <input type="checkbox" checked={all} onChange={(e) => setAll(e.target.checked)} /> Show resolved too
         </label>
+        <BotsSwitch on={bots} onChange={setBots} />
         <button type="button" className={GHOST} onClick={reload}>
           Refresh
         </button>
@@ -92,9 +101,9 @@ export function BugReports() {
       <ActionMessage msg={msg} />
       <LoadState data={data} error={error} />
       {data && (
-        <Card title={`Bug reports (${data.length})`}>
+        <Card title={`Bug reports (${rows.length}${list.partial ? '+' : ''})`}>
           <DataTable
-            rows={data}
+            rows={rows}
             columns={[
               ['When', (r) => <Mono>{fmtTime(r.created_at)}</Mono>],
               ['Kind', (r) => <Pill tone={r.kind === 'bug' ? 'bad' : undefined}>{KIND[r.kind] ?? r.kind}</Pill>],
@@ -134,10 +143,10 @@ export function BugReports() {
               ],
             ]}
             empty={all ? 'No bug reports yet.' : 'No open bug reports.'}
-            cap={LIMIT}
           />
         </Card>
       )}
+      <Older list={list} />
     </div>
   );
 }

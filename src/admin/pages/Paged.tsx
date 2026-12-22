@@ -1,10 +1,9 @@
 /** A list loaded 100 rows at a time, and the filters the data tabs share. */
 import { useState, type ReactNode } from 'react';
 
-import { PAGE } from '../lib/paging';
-import { useLoad } from '../lib/useLoad';
 import { ActionMessage, Field, GHOST, INPUT, LoadState, PRIMARY, Problem } from './ui';
-import { useAction } from './useAction';
+import type { Message } from './useAction';
+import { usePaged } from './usePaged';
 
 /**
  * The first page, and more on request. Give it a `key` made of the filters: a changed filter then starts
@@ -22,28 +21,30 @@ export function PagedList<T>({
   more?: string;
   children: (rows: T[], partial: boolean) => ReactNode;
 }) {
-  const first = useLoad(() => load(null, 0), []);
-  const [older, setOlder] = useState<T[][]>([]);
-  const { busy, msg, run } = useAction();
-
-  const pages = first.data ? [first.data, ...older] : [];
-  const all = pages.flat();
-  const rows = keyOf ? [...new Map(all.map((r) => [keyOf(r), r])).values()] : all;
-  const partial = (pages.at(-1)?.length ?? 0) >= PAGE;
-  const next = () =>
-    void run(async () => {
-      const page = await load(all.at(-1)!, all.length);
-      setOlder((old) => [...old, page]);
-    });
-
+  const list = usePaged(load, [], { keyOf });
   return (
     <>
-      <LoadState data={first.data} error={first.error} />
-      {first.data && children(rows, partial)}
-      <ActionMessage msg={msg} />
-      {partial && (
-        <button type="button" className={GHOST} disabled={busy} onClick={next}>
-          {more}
+      <LoadState data={list.data} error={list.error} />
+      {list.data && children(list.rows, list.partial)}
+      <Older list={list}>{more}</Older>
+    </>
+  );
+}
+
+/** Why an older page did not load, and the button that asks for the next one while there may be more. */
+export function Older({
+  list,
+  children = 'Older',
+}: {
+  list: { partial: boolean; busy: boolean; msg: Message; next: () => void };
+  children?: ReactNode;
+}) {
+  return (
+    <>
+      <ActionMessage msg={list.msg} />
+      {list.partial && (
+        <button type="button" className={GHOST} disabled={list.busy} onClick={list.next}>
+          {children}
         </button>
       )}
     </>

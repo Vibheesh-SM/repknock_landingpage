@@ -22,14 +22,14 @@ import { Social } from './Social';
 vi.mock('../supabase', () => ({ rpc: vi.fn() }));
 
 type Args = Record<string, unknown>;
-let answers: Record<string, (args: Args) => unknown> = {};
+let answers: Record<string, (args: Args, signal?: AbortSignal) => unknown> = {};
 const calls = (fn: string) => vi.mocked(rpc).mock.calls.filter(([name]) => name === fn).map(([, args]) => args);
 
 beforeEach(() => {
   answers = {};
   vi.mocked(rpc)
     .mockReset()
-    .mockImplementation(async (fn, args = {}) => (answers[fn] ? answers[fn](args) : []) as never);
+    .mockImplementation(async (fn, args = {}, signal) => (answers[fn] ? answers[fn](args, signal) : []) as never);
   vi.stubGlobal('confirm', () => true);
   vi.stubGlobal('prompt', () => 'done');
 });
@@ -828,6 +828,36 @@ describe('Right now', () => {
     expect(screen.queryByText('LATE')).toBeNull();
   });
 
+  /** A request that answers only by being aborted, as postgrest-js does. */
+  const untilAborted = (signals: AbortSignal[]) => (_: Args, signal?: AbortSignal) =>
+    new Promise((_, reject) => {
+      signals.push(signal!);
+      signal!.addEventListener('abort', () => reject(new Error('AbortError: This operation was aborted')));
+    });
+
+  it('aborts the request it gives up on, and says it gave up', async () => {
+    const signals: AbortSignal[] = [];
+    answers.admin_live_lobby = untilAborted(signals);
+    render(<Duels />);
+    await tick(19_000);
+    expect(signals[0]!.aborted).toBe(false);
+    await tick(1_000);
+    expect(signals[0]!.aborted).toBe(true);
+    expect(screen.getByRole('alert').textContent).toBe('The server did not answer in 20 seconds.');
+  });
+
+  it('aborts on unmount, and shows no error for an abort of its own', async () => {
+    const signals: AbortSignal[] = [];
+    answers.admin_live_lobby = untilAborted(signals);
+    // Strict mode unmounts once and mounts again: the first request is aborted, a second goes out.
+    const view = render(<Duels />, { wrapper: StrictMode });
+    await tick(0);
+    expect(signals.map((s) => s.aborted)).toEqual([true, false]);
+    expect(screen.queryByRole('alert')).toBeNull();
+    view.unmount();
+    expect(signals[1]!.aborted).toBe(true);
+  });
+
   it('rests while a duel is open', async () => {
     answers.admin_live_lobby = () => LOBBY;
     answers.admin_duels = () => [duelRow(1, { id: DUEL })];
@@ -927,6 +957,9 @@ describe('DuelPage', () => {
     expect(await screen.findByText(/reps are not stored with this duel/)).toBeTruthy();
     expect(within(section('Players')).getByText('17')).toBeTruthy();
     expect(rows()).toHaveLength(2);
+    expect(rows()[0]!.textContent).toContain('3 counted, 0 dropped');
+    expect(rows()[1]!.textContent).toContain('17 counted; reps not stored with this duel');
+    expect(rows()[1]!.textContent).not.toContain('0 counted');
   });
 
   it('says so when the answer has no duel in it', async () => {

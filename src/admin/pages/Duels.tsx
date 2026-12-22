@@ -125,11 +125,15 @@ type Lobby = {
 const EVERY_MS = 10_000;
 const GIVE_UP_MS = 20_000;
 
-/** The lobby, or an error when no answer comes. A later answer goes nowhere. */
-function askLobby() {
+/** The lobby, or an error when no answer comes: the request is then aborted. */
+function askLobby(controller: AbortController) {
   return new Promise<Lobby>((resolve, reject) => {
-    const timer = setTimeout(() => reject(new Error(`The server did not answer in ${GIVE_UP_MS / 1000} seconds.`)), GIVE_UP_MS);
-    rpc<Lobby>('admin_live_lobby')
+    const timer = setTimeout(() => {
+      // Rejected first, so that this message and not the abort's is the one shown.
+      reject(new Error(`The server did not answer in ${GIVE_UP_MS / 1000} seconds.`));
+      controller.abort();
+    }, GIVE_UP_MS);
+    rpc<Lobby>('admin_live_lobby', {}, controller.signal)
       .then(resolve, reject)
       .finally(() => clearTimeout(timer));
   });
@@ -137,11 +141,32 @@ function askLobby() {
 
 /**
  * Asks for the lobby now and then 10 s after each answer, while the browser page is visible and not
- * `paused`. One request at a time, given up after 20 s. An error leaves the last answer on screen.
+ * `paused`. One request at a time, given up after 20 s. An error leaves the last answer on screen. Leaving
+ * the tab aborts the request; pausing does not.
  */
 function useLobby(paused: boolean) {
   const [state, setState] = useState<{ data: Lobby | null; at: number | null; error: string | null }>({ data: null, at: null, error: null });
-  const request = useRef<Promise<Lobby> | null>(null);
+  const request = useRef<{ answer: Promise<Lobby>; controller: AbortController } | null>(null);
+  useEffect(
+    () => () => {
+      request.current?.controller.abort();
+      // At once, so that a remount does not wait on the aborted request and show its error.
+      request.current = null;
+    },
+    [],
+  );
+  const current = () => {
+    if (request.current) return request.current.answer;
+    const controller = new AbortController();
+    const entry = {
+      controller,
+      answer: askLobby(controller).finally(() => {
+        if (request.current === entry) request.current = null;
+      }),
+    };
+    request.current = entry;
+    return entry.answer;
+  };
   useEffect(() => {
     if (paused) return;
     let live = true;
@@ -152,7 +177,7 @@ function useLobby(paused: boolean) {
       if (!live || waiting || document.visibilityState !== 'visible') return;
       waiting = true;
       try {
-        const data = await (request.current ??= askLobby().finally(() => (request.current = null)));
+        const data = await current();
         if (live) setState({ data, at: Date.now(), error: null });
       } catch (e) {
         if (live) setState((old) => ({ ...old, error: e instanceof Error ? e.message : String(e) }));

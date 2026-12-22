@@ -42,6 +42,14 @@ describe('rpc', () => {
     expect(answer).toHaveBeenCalledTimes(1);
   });
 
+  it('hands an abort signal to the request', async () => {
+    const abortSignal = vi.fn().mockResolvedValue({ data: 1, error: null, status: 200 });
+    answer.mockReturnValue({ abortSignal });
+    const { signal } = new AbortController();
+    await expect(rpc('admin_x', {}, signal)).resolves.toBe(1);
+    expect(abortSignal).toHaveBeenCalledWith(signal);
+  });
+
   it('leaves other refusals to the caller', async () => {
     answer.mockResolvedValue({ data: null, error: { message: 'not_admin', code: '42501' }, status: 403 });
     await expect(rpc('admin_x')).rejects.toThrow('not_admin');

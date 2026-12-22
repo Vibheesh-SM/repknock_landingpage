@@ -23,9 +23,10 @@ export function onAuthError(handler: () => void): () => void {
   };
 }
 
-/** Calls a server function; throws its message on refusal. */
-export async function rpc<T>(fn: string, args: Record<string, unknown> = {}): Promise<T> {
-  const { data, error, status } = await supabase.rpc(fn, args);
+/** Calls a server function; throws its message on refusal, and when `signal` aborts the request. */
+export async function rpc<T>(fn: string, args: Record<string, unknown> = {}, signal?: AbortSignal): Promise<T> {
+  const request = supabase.rpc(fn, args);
+  const { data, error, status } = await (signal ? request.abortSignal(signal) : request);
   if (error) {
     const failure = Object.assign(new Error(error.message), { status, code: error.code });
     if (isAuthError(failure)) {

@@ -239,6 +239,13 @@ describe('RepTimeline', () => {
     }
   });
 
+  it('says "received" once when there is no judgement', () => {
+    render(<RepTimeline {...times} judged={false} reps={[rep('a', 1000)]} players={players} />);
+    fireEvent.focus(screen.getByRole('group', { name: /Reps/ }));
+    expect(readout()).toContain('1.0 s');
+    expect(readout().match(/received/g)).toHaveLength(1);
+  });
+
   it('gives a player it was not told about a row of their own', () => {
     const { container } = render(<RepTimeline startsAt={null} endsAt={null} reps={[rep('zzz', 1000)]} players={[players[0]!, null]} />);
     expectDrawable(container);

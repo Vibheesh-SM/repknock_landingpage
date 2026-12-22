@@ -194,7 +194,12 @@ function Detail({ data }: { data: Duel }) {
         startsAt={d.starts_at ?? null}
         endsAt={d.ends_at ?? null}
         reps={reps}
-        players={sides.map((s) => (s.id ? { id: s.id, name: s.name } : null))}
+        players={sides.map((s) => {
+          if (!s.id) return null;
+          const stored = result?.counted?.[s.id];
+          const note = s.recording ? `${stored === undefined ? '' : `${stored} counted; `}reps not stored with this duel` : undefined;
+          return { id: s.id, name: s.name, note };
+        })}
       />
 
       <Card title="Reps">

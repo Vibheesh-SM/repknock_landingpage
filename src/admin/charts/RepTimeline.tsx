@@ -11,7 +11,8 @@ const END_MS = 60_000;
 const SIDE = 8;
 const ROW = 28;
 
-type Player = { id: string; name: string | null };
+/** `note` stands in place of the counts for a player whose reps are not there to show. */
+type Player = { id: string; name: string | null; note?: string };
 type Rep = { player: string; tMs: number; receivedAt: string | null; kept: boolean };
 
 const seconds = (ms: number) => (Number.isFinite(ms) ? `${(ms / 1000).toFixed(1)} s` : '—');
@@ -47,8 +48,8 @@ export function RepTimeline({
   const known = players.filter((p): p is Player => !!p);
   const strangers = [...new Set(reps.map((r) => r.player))].filter((id) => !known.some((p) => p.id === id));
   const rows = [
-    ...known.map((p) => ({ id: p.id, name: p.name || 'unnamed' })),
-    ...strangers.map((id) => ({ id, name: `Unknown player ${String(id ?? '').slice(0, 8)}`.trim() })),
+    ...known.map((p) => ({ id: p.id, name: p.name || 'unnamed', note: p.note })),
+    ...strangers.map((id) => ({ id, name: `Unknown player ${String(id ?? '').slice(0, 8)}`.trim(), note: undefined })),
   ].map((row, i) => ({
     ...row,
     color: i < 2 ? look(i).color : 'var(--ink-muted)',
@@ -99,9 +100,11 @@ export function RepTimeline({
                   </span>
                 </span>
                 <span className="font-mono-code text-(--ink-muted)">
-                  {judged
-                    ? `${row.reps.filter((rep) => rep.kept).length} counted, ${row.reps.filter((rep) => !rep.kept).length} dropped`
-                    : `${row.reps.length} received`}
+                  {row.note && row.reps.length === 0
+                    ? row.note
+                    : judged
+                      ? `${row.reps.filter((rep) => rep.kept).length} counted, ${row.reps.filter((rep) => !rep.kept).length} dropped`
+                      : `${row.reps.length} received`}
                 </span>
               </div>
               <div>
@@ -130,7 +133,7 @@ export function RepTimeline({
                       <>
                         <div>{row.name}</div>
                         <div>
-                          <strong className="font-mono-code text-(--ink-primary)">{seconds(read.rep.tMs)}</strong> {state(read.rep)}
+                          <strong className="font-mono-code text-(--ink-primary)">{seconds(read.rep.tMs)}</strong> {judged && state(read.rep)}
                         </div>
                         <div>received {received(read.rep.receivedAt)}</div>
                       </>

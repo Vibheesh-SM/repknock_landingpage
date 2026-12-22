@@ -1,0 +1,62 @@
+/* The admin page's own stylesheet: Tailwind over the admin sources only, with the site's tokens
+   (copied from ../index.css, so that neither page's classes end up in the other's CSS). */
+@import "tailwindcss" source(none);
+@source ".";
+@source "../../admin/index.html";
+
+@layer base {
+  :root {
+    --font-display: 'Syne', sans-serif;
+    --font-heading: 'Space Grotesk', sans-serif;
+    --font-mono: 'JetBrains Mono', monospace;
+
+    --bg-obsidian: #050509;
+    --bg-surface: #0A0B14;
+    --bg-elevated: #111322;
+
+    --ink-primary: #F5F6FA;
+    --ink-secondary: #B4B9D6;
+    --ink-muted: #767CA3;
+    --counter-indigo: #5E68B8;
+    --counter-indigo-soft: #8A93D6;
+    --border-subtle: rgba(180, 185, 214, 0.09);
+    --border-medium: rgba(180, 185, 214, 0.146);
+
+    --accent-orange: #FF5500;
+    --accent-amber: #FFAA00;
+    --accent-crimson: #FF3333;
+  }
+
+  html {
+    color-scheme: dark;
+    background-color: var(--bg-obsidian);
+    color: var(--ink-primary);
+  }
+
+  body {
+    font-family: var(--font-heading);
+    -webkit-font-smoothing: antialiased;
+  }
+
+  h1, h2, h3, h4 {
+    font-family: var(--font-display);
+    letter-spacing: -0.03em;
+    font-weight: 800;
+  }
+
+  .font-mono-code {
+    font-family: var(--font-mono);
+  }
+
+  :focus-visible {
+    outline: 2px solid var(--accent-orange);
+    outline-offset: 2px;
+  }
+}
+
+.neo-blue-card {
+  border: 1px solid var(--border-subtle);
+  border-radius: 16px;
+  background-color: rgba(10, 11, 20, 0.854);
+  box-shadow: 0 20px 40px -15px rgba(5, 5, 9, 0.764);
+}

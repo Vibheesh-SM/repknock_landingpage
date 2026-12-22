@@ -1,0 +1,84 @@
+import { describe, expect, it } from 'vitest';
+
+import { isAuthError } from './errors';
+import { challengeCodeFromPath, parsePin, parsePrizes, pinText, prizesText, rankLabel, toCsv } from './format';
+import { STATES } from './states';
+
+describe('admin helpers', () => {
+  it('CSV quotes commas, quotes and new lines, and guards spreadsheet formulas', () => {
+    const csv = toCsv(
+      [
+        { a: 'plain', b: 'with, comma' },
+        { a: 'say "hi"', b: 'two\nlines' },
+        { a: '=HYPERLINK("x")', b: null },
+      ],
+      ['a', 'b'],
+    );
+    expect(csv).toBe('a,b\r\nplain,"with, comma"\r\n"say ""hi""","two\nlines"\r\n"\'=HYPERLINK(""x"")",\r\n');
+  });
+
+  it('toCsv prefixes formula cells', () => {
+    const cells = ['=SUM(A1)', '+1', '-2', '@cmd'];
+    expect(toCsv(cells.map((a) => ({ a })), ['a'])).toBe(`a\r\n"'=SUM(A1)"\r\n"'+1"\r\n"'-2"\r\n"'@cmd"\r\n`);
+  });
+
+  it('prizes from "place:coins+item" text, and back', () => {
+    expect(parsePrizes('1:500, 2:200+paint_hair_ice, 3:+aura_ember')).toEqual([
+      { place: 1, coins: 500, item: null },
+      { place: 2, coins: 200, item: 'paint_hair_ice' },
+      { place: 3, coins: 0, item: 'aura_ember' },
+    ]);
+    expect(parsePrizes('')).toEqual([]);
+    expect(() => parsePrizes('first:lots')).toThrow(/prize/);
+    expect(prizesText([{ place: 1, coins: 500, item: null }, { place: 2, coins: 0, item: 'aura_ember' }])).toBe('1:500, 2:0+aura_ember');
+  });
+
+  it('a rank state as a short label', () => {
+    expect(rankLabel({ rank: 'ACE', sub: 2, stars: 1 })).toBe('ACE II ★1');
+    expect(rankLabel({ rank: 'GOD', sub: 1, stars: 9 })).toBe('GOD ★9');
+    expect(rankLabel(null)).toBe('—');
+  });
+
+  it('reads a challenge code from a /d/<code> link', () => {
+    expect(challengeCodeFromPath('/d/ab23cd')).toBe('AB23CD');
+    expect(challengeCodeFromPath('/d/AB23CD/')).toBe('AB23CD');
+    expect(challengeCodeFromPath('/d/<script>')).toBeNull();
+    expect(challengeCodeFromPath('/')).toBeNull();
+  });
+
+  it('reads a gym map pin as "lat, lon"; blank clears it; anything else is refused', () => {
+    expect(parsePin('12.9716, 77.5946')).toEqual({ lat: 12.9716, lon: 77.5946 });
+    expect(parsePin(' 12.98 77.6 ')).toEqual({ lat: 12.98, lon: 77.6 });
+    expect(parsePin('')).toEqual({ lat: null, lon: null });
+    expect(() => parsePin('91, 77')).toThrow(/lat/);
+    expect(() => parsePin('Pune')).toThrow(/lat/);
+    expect(pinText(12.98, 77.6)).toBe('12.98, 77.6');
+    expect(pinText(null, null)).toBe('');
+  });
+});
+
+// The seed itself lives in the app's repository, so this repo can only check the shape of the list.
+describe('states list', () => {
+  it('has 36 states and union territories with unique two-letter codes', () => {
+    expect(STATES).toHaveLength(36);
+    expect(new Set(STATES.map((s) => s.code)).size).toBe(36);
+    expect(STATES.every((s) => /^[A-Z]{2}$/.test(s.code) && s.name)).toBe(true);
+  });
+});
+
+describe('isAuthError', () => {
+  it('is true for a 401 and for the session messages', () => {
+    expect(isAuthError({ status: 401, message: 'permission denied for function admin_whoami' })).toBe(true);
+    expect(isAuthError(new Error('JWT expired'))).toBe(true);
+    expect(isAuthError(new Error('invalid JWT: unable to parse or verify signature'))).toBe(true);
+    expect(isAuthError({ message: 'not signed in' })).toBe(true);
+  });
+
+  it('is false for other refusals and for things that are not errors', () => {
+    expect(isAuthError(Object.assign(new Error('not_admin'), { status: 403 }))).toBe(false);
+    expect(isAuthError(new Error('Failed to fetch'))).toBe(false);
+    expect(isAuthError('JWT expired')).toBe(false);
+    expect(isAuthError(null)).toBe(false);
+    expect(isAuthError(undefined)).toBe(false);
+  });
+});

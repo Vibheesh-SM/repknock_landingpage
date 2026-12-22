@@ -1,0 +1,201 @@
+import type { Session } from '@supabase/supabase-js';
+import { useEffect, useState, type ReactElement, type ReactNode } from 'react';
+
+import { onAuthError, rpc, supabase } from './supabase';
+
+export type Tab =
+  | 'Overview'
+  | 'Players'
+  | 'Duels'
+  | 'Social'
+  | 'Economy'
+  | 'Purchases'
+  | 'Seasons'
+  | 'Ghosts'
+  | 'Reports'
+  | 'Bug reports'
+  | 'Gyms & events'
+  | 'Waitlist'
+  | 'Logs'
+  | 'Config';
+
+function Placeholder() {
+  return <p className="text-(--ink-muted)">Nothing here yet.</p>;
+}
+
+/** One component per tab, in the order the tabs are shown. */
+const PAGES: Record<Tab, () => ReactElement> = {
+  Overview: Placeholder,
+  Players: Placeholder,
+  Duels: Placeholder,
+  Social: Placeholder,
+  Economy: Placeholder,
+  Purchases: Placeholder,
+  Seasons: Placeholder,
+  Ghosts: Placeholder,
+  Reports: Placeholder,
+  'Bug reports': Placeholder,
+  'Gyms & events': Placeholder,
+  Waitlist: Placeholder,
+  Logs: Placeholder,
+  Config: Placeholder,
+};
+const TABS = Object.keys(PAGES) as Tab[];
+
+type Who = { super: boolean; email: string | null };
+type Access = { userId: string; who: Who | null; error: string | null };
+
+const BUTTON = 'cursor-pointer rounded-[10px] px-4 py-2 font-bold';
+const PRIMARY = `${BUTTON} bg-(--accent-orange) text-(--bg-obsidian) hover:brightness-110`;
+const GHOST = `${BUTTON} border border-(--border-medium) hover:border-(--accent-orange)`;
+
+// Local scope: signing out here must not sign the same account out of the phone app.
+const signOut = () => void supabase.auth.signOut({ scope: 'local' });
+
+function Center({ children }: { children: ReactNode }) {
+  return (
+    <main className="flex min-h-screen items-center justify-center p-4">
+      <div className="neo-blue-card w-full max-w-md space-y-4 p-6 break-words">{children}</div>
+    </main>
+  );
+}
+
+/**
+ * RepKnock admin. Sign in with Google; the server says who you are (`admin_whoami`). Only the super
+ * admin sees the tabs. Every read is checked again on the server, so this page only decides layout.
+ */
+export function AdminApp() {
+  // undefined until the stored session has been read.
+  const [session, setSession] = useState<Session | null | undefined>(undefined);
+  const [access, setAccess] = useState<Access | null>(null);
+  const [notice, setNotice] = useState<string | null>(null);
+  const [attempt, setAttempt] = useState(0);
+  const [tab, setTab] = useState<Tab>('Overview');
+  const userId = session?.user.id;
+
+  useEffect(() => {
+    void supabase.auth.getSession().then(({ data }) => setSession(data.session));
+    const { data } = supabase.auth.onAuthStateChange((_event, s) => setSession(s));
+    return () => data.subscription.unsubscribe();
+  }, []);
+
+  // Declared before the access check, so that call is covered too.
+  useEffect(
+    () =>
+      onAuthError(() => {
+        setNotice('Your session ended. Sign in again.');
+        setAccess(null);
+        setSession(null);
+        signOut();
+      }),
+    [],
+  );
+
+  // Keyed on the account, not the session object: a token refresh must not reload the page.
+  useEffect(() => {
+    if (!userId) return;
+    let live = true;
+    rpc<Who>('admin_whoami')
+      .then((who) => {
+        if (live) setAccess({ userId, who, error: null });
+      })
+      .catch((e: Error) => {
+        if (live) setAccess({ userId, who: null, error: e.message });
+      });
+    return () => {
+      live = false;
+    };
+  }, [userId, attempt]);
+
+  if (session === undefined) return <Center>Loading…</Center>;
+  if (!session) {
+    const signIn = () => {
+      setNotice(null);
+      void supabase.auth
+        .signInWithOAuth({ provider: 'google', options: { redirectTo: location.origin + '/admin/' } })
+        .then(({ error }) => error && setNotice(error.message));
+    };
+    return (
+      <Center>
+        <h1 className="text-2xl">RepKnock Admin</h1>
+        <p className="text-(--ink-secondary)">For the RepKnock team.</p>
+        {notice ? <p role="alert">{notice}</p> : null}
+        <button type="button" className={PRIMARY} onClick={signIn}>
+          Sign in with Google
+        </button>
+      </Center>
+    );
+  }
+
+  const current = access?.userId === userId ? access : null;
+  if (!current) return <Center>Checking your access…</Center>;
+  if (current.error !== null) {
+    const retry = () => {
+      setAccess(null);
+      setAttempt((n) => n + 1);
+    };
+    return (
+      <Center>
+        <p role="alert" className="text-(--accent-crimson)">
+          {current.error}
+        </p>
+        <div className="flex gap-2">
+          <button type="button" className={PRIMARY} onClick={retry}>
+            Try again
+          </button>
+          <button type="button" className={GHOST} onClick={signOut}>
+            Sign out
+          </button>
+        </div>
+      </Center>
+    );
+  }
+  if (current.who?.super !== true) {
+    return (
+      <Center>
+        <p>This account has no admin access.</p>
+        <p className="font-mono-code text-(--ink-secondary)">{session.user.email}</p>
+        <button type="button" className={GHOST} onClick={signOut}>
+          Sign out
+        </button>
+      </Center>
+    );
+  }
+
+  const Page = PAGES[tab];
+  return (
+    <>
+      <header className="border-b border-(--border-medium) bg-(--bg-surface) px-4 py-3">
+        <div className="flex flex-wrap items-center justify-between gap-2">
+          <h1 className="text-lg">RepKnock Admin</h1>
+          <div className="flex min-w-0 items-center gap-3 text-sm">
+            <span className="truncate text-(--ink-muted)">{session.user.email}</span>
+            <button type="button" className={GHOST} onClick={signOut}>
+              Sign out
+            </button>
+          </div>
+        </div>
+        {/* One scrolling row on a phone, wrapped rows on a laptop. */}
+        <nav aria-label="Sections" className="mt-3 flex gap-1 overflow-x-auto p-1 md:flex-wrap">
+          {TABS.map((t) => (
+            <button
+              key={t}
+              type="button"
+              aria-current={t === tab ? 'page' : undefined}
+              className={`cursor-pointer rounded-lg px-3 py-1.5 text-sm whitespace-nowrap ${
+                t === tab ? 'bg-(--bg-elevated) font-bold text-(--accent-orange)' : 'text-(--ink-secondary) hover:text-(--ink-primary)'
+              }`}
+              onClick={() => setTab(t)}
+            >
+              {t}
+            </button>
+          ))}
+        </nav>
+      </header>
+      <main className="p-4">
+        <h2 className="mb-3 text-xl">{tab}</h2>
+        <Page key={tab} />
+      </main>
+    </>
+  );
+}

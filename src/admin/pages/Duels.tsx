@@ -1,9 +1,10 @@
 /** Every duel, newest first, and above them who is waiting for one right now. */
 import { useEffect, useRef, useState } from 'react';
 
-import { fmtTime, localToIso } from '../lib/format';
+import { fmtTime } from '../lib/format';
 import { cursor } from '../lib/paging';
 import { rpc } from '../supabase';
+import { dayEnd, dayStart } from './days';
 import { DuelHost, DuelLink } from './DuelPage';
 import { BotsSwitch, Choice, PagedList, PlayerFilter } from './Paged';
 import { Card, DataTable, Field, GHOST, INPUT, LoadState, Long, Mono, Muted, Pill, Problem } from './ui';
@@ -26,13 +27,6 @@ type Row = {
 const KINDS = ['quick', 'ghost', 'friend', 'practice', 'bracket'];
 const STATUSES = ['waiting', 'live', 'done', 'cancelled'];
 const choices = (values: string[]): [string, string][] => [['', 'all'], ...values.map((v) => [v, v] as [string, string])];
-
-/** The first instant of an India day, and of the day after it. */
-const dayStart = (day: string) => (day ? localToIso(`${day}T00:00`) : null);
-const dayEnd = (day: string) => {
-  const start = dayStart(day);
-  return start && new Date(Date.parse(start) + 86_400_000).toISOString();
-};
 
 function winner(d: Row): string {
   if (!d.outcome) return '—';

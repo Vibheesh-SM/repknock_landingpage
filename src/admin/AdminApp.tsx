@@ -7,6 +7,7 @@ import { Duels } from './pages/Duels';
 import { Economy } from './pages/Economy';
 import { Ghosts } from './pages/Ghosts';
 import { GymsEvents } from './pages/GymsEvents';
+import { Logs } from './pages/Logs';
 import { Overview } from './pages/Overview';
 import { Players } from './pages/Players';
 import { Purchases } from './pages/Purchases';
@@ -50,7 +51,7 @@ const PAGES: Record<Tab, () => ReactElement> = {
   'Bug reports': BugReports,
   'Gyms & events': GymsEvents,
   Waitlist: Placeholder,
-  Logs: Placeholder,
+  Logs,
   Config,
 };
 const TABS = Object.keys(PAGES) as Tab[];

@@ -1,6 +1,6 @@
 /** Turns rows into the fixed-key day series `<Bars>` takes, so a series keeps its colour in any range. */
 import { fillDays } from '../charts/scale';
-import { istDay } from '../lib/format';
+import { istDay, localToIso } from '../lib/format';
 
 export type DayValues = { day: string; values: Record<string, number> };
 
@@ -25,3 +25,10 @@ export function countByDay<T>(items: T[], timeOf: (item: T) => string, keyOf: (i
 }
 
 export const today = () => istDay(Date.now())!;
+
+/** The first instant of an India day, and of the day after it; null for no day. */
+export const dayStart = (day: string) => (day ? localToIso(`${day}T00:00`) : null);
+export const dayEnd = (day: string) => {
+  const start = dayStart(day);
+  return start && new Date(Date.parse(start) + 86_400_000).toISOString();
+};

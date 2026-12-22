@@ -11,6 +11,7 @@ import { Duels } from './Duels';
 import { Economy } from './Economy';
 import { Ghosts } from './Ghosts';
 import { GymsEvents } from './GymsEvents';
+import { Logs } from './Logs';
 import { Overview } from './Overview';
 import { PlayerPage, PlayerTimeline } from './PlayerPage';
 import { Players } from './Players';
@@ -1236,5 +1237,124 @@ describe('Ghosts', () => {
     expect((await screen.findByText(/share their runs/)).textContent).toContain('7');
     expect(await screen.findByText('22')).toBeTruthy();
     expect(calls('admin_ghost_runs')).toEqual([{ p_with_bots: false, p_before_at: null, p_before_id: null, p_limit: 100 }]);
+  });
+});
+
+const sub = (name: string) => fireEvent.click(screen.getByRole('button', { name }));
+const errorRow = (i: number, source: string, more: object = {}) => ({
+  at: at(i), id: String(i), source, code: 500, message: `failure ${i}`, detail: { duelId: DUEL }, ...more,
+});
+
+describe('Logs: server errors', () => {
+  const TWICE = "A failure can appear twice: once from the function and once from the minute job's copy.";
+
+  it('shows both sources, the line about doubles, and error text as text', async () => {
+    answers.admin_server_errors = () => [errorRow(1, 'finish-duel', { message: EVIL }), errorRow(2, 'minute job → function', { code: null })];
+    render(<Logs />);
+    sub('Server errors');
+    const list = within(await screen.findByRole('region', { name: 'Errors' }));
+    expect(await list.findByText(EVIL)).toBeTruthy();
+    for (const source of ['finish-duel', 'minute job → function']) expect(list.getByRole('cell', { name: source }), source).toBeTruthy();
+    expect(screen.getByText(TWICE)).toBeTruthy();
+    expect(document.querySelector('img')).toBeNull();
+    expect(document.querySelector('pre')!.textContent).toContain('"duelId"');
+    expect(calls('admin_server_errors')).toEqual([{ p_source: null, p_before_at: null, p_before_id: null, p_limit: 100 }]);
+  });
+
+  it('keeps the known sources in one order, adds an unknown one, and filters by source', async () => {
+    answers.admin_error_series = () => [
+      { day: '2026-12-21', source: 'new-thing', n: 9 },
+      { day: '2026-12-21', source: 'verify-purchase', n: 2 },
+    ];
+    render(<Logs />);
+    sub('Server errors');
+    const chart = await screen.findByRole('figure', { name: /^Server errors per day by source/ });
+    await vi.waitFor(() =>
+      expect([...chart.querySelectorAll('li')].map((li) => li.textContent)).toEqual([
+        'finish-duel', 'verify-purchase', 'minute job → function', 'new-thing',
+      ]),
+    );
+    expect(chart.querySelectorAll('tbody tr')).toHaveLength(30);
+    fireEvent.change(screen.getByLabelText('Source'), { target: { value: 'new-thing' } });
+    await vi.waitFor(() => expect(calls('admin_server_errors').at(-1)).toMatchObject({ p_source: 'new-thing', p_before_at: null }));
+    expect(calls('admin_error_series')).toEqual([{ p_days: 30 }]);
+  });
+
+  it('lists failed cron runs, and says so when there are none', async () => {
+    let runs: object[] = [];
+    answers.admin_cron_failures = () => runs;
+    render(<Logs />);
+    sub('Server errors');
+    expect(await screen.findByText('No failed cron runs.')).toBeTruthy();
+    runs = [{ runId: 4, jobName: 'sweep', status: 'failed', message: EVIL, startedAt: at(0) }];
+    fireEvent.click(screen.getByRole('button', { name: 'Refresh' }));
+    expect(await screen.findByRole('cell', { name: 'sweep' })).toBeTruthy();
+    expect(document.querySelector('img')).toBeNull();
+    expect(calls('admin_cron_failures')[0]).toEqual({ p_limit: 50 });
+  });
+});
+
+describe('Logs: admin activity', () => {
+  const entry = (i: number, more: object = {}) => ({
+    at: at(i), id: String(1000 - i), actor: B, actor_email: null, action: 'ban', target: `target ${i}`, detail: { reason: `reason ${i}` }, ...more,
+  });
+  const ASK = { p_action: null, p_from: null, p_to: null, p_before_at: null, p_before_id: null, p_limit: 100 };
+
+  it('always sends the action, and pages with the exact strings of the last row', async () => {
+    answers.admin_audit_log = (args) => (args.p_before_at === null ? Array.from({ length: 100 }, (_, i) => entry(i)) : [entry(100)]);
+    render(<Logs />);
+    fireEvent.click(await screen.findByText('Older', { selector: 'button' }));
+    expect(await screen.findByText('target 100')).toBeTruthy();
+    expect(calls('admin_audit_log')).toEqual([ASK, { ...ASK, p_before_at: at(99), p_before_id: '901' }]);
+  }, 20_000);
+
+  it('filters by action and India days, from the first page, and drops a late answer', async () => {
+    let arrive: (v: unknown) => void = () => {};
+    answers.admin_audit_log = (args) => (args.p_action === null && args.p_from === null ? new Promise((resolve) => (arrive = resolve)) : [entry(1, { detail: {} })]);
+    render(<Logs />);
+    fireEvent.change(await screen.findByLabelText('Action'), { target: { value: 'export' } });
+    fireEvent.change(screen.getByLabelText('From day'), { target: { value: '2026-12-19' } });
+    fireEvent.change(screen.getByLabelText('To day'), { target: { value: '2026-12-20' } });
+    await vi.waitFor(() =>
+      expect(calls('admin_audit_log').at(-1)).toEqual({ ...ASK, p_action: 'export', p_from: '2026-12-18T18:30:00.000Z', p_to: '2026-12-20T18:30:00.000Z' }),
+    );
+    expect(await screen.findByText('target 1')).toBeTruthy();
+    await act(async () => arrive([entry(2)]));
+    expect(screen.queryByText('target 2')).toBeNull();
+  });
+
+  it('shows who, what, the target and the detail as text, and charts every action type', async () => {
+    answers.admin_audit_log = () => [entry(1, { actor_email: 'the admin', target: EVIL, detail: { note: EVIL } })];
+    answers.admin_audit_series = () => [{ day: '2026-12-21', action: 'something_new', n: 3 }];
+    render(<Logs />);
+    const list = within(await screen.findByRole('region', { name: 'Actions' }));
+    expect(await list.findByRole('cell', { name: 'the admin' })).toBeTruthy();
+    expect(list.getByRole('cell', { name: 'ban' })).toBeTruthy();
+    expect(list.getByRole('cell', { name: EVIL })).toBeTruthy();
+    expect(document.querySelector('img')).toBeNull();
+    const chart = screen.getByRole('figure', { name: /^Admin actions per day by type/ });
+    await vi.waitFor(() => expect(chart.querySelector('thead')!.textContent).toContain('something_new'));
+    expect(chart.querySelector('thead')!.textContent).toContain('view_player');
+    expect(calls('admin_audit_series')).toEqual([{ p_days: 30 }]);
+  });
+});
+
+describe('Logs: player timeline', () => {
+  it('asks for nothing until a search, then shows the picked player timeline and chart', async () => {
+    answers.admin_players = () => [playerRow(1, { id: ID, name: EVIL })];
+    answers.admin_player_timeline = () => [{ at: '2026-12-20T10:00:00+00:00', kind: 'duel', summary: 'quick duel vs B, done', ref: null, id: 'duel:1' }];
+    render(<Logs />);
+    sub('Player timeline');
+    expect(calls('admin_players')).toEqual([]);
+    fireEvent.change(screen.getByLabelText(/^Search/), { target: { value: 'Asha' } });
+    sub('Search');
+    fireEvent.click(await screen.findByRole('button', { name: EVIL }));
+    expect(await screen.findByText('quick duel vs B, done')).toBeTruthy();
+    expect(screen.getByRole('figure', { name: /^Events per day/ })).toBeTruthy();
+    expect(calls('admin_players')).toEqual([{ p_query: 'Asha', p_with_bots: false, p_offset: 0, p_limit: 100 }]);
+    // Opening a timeline is not opening the player page, which is audited.
+    expect(calls('admin_player')).toEqual([]);
+    sub('Back to the search');
+    expect(screen.getByRole('button', { name: EVIL })).toBeTruthy();
   });
 });

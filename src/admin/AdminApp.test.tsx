@@ -134,10 +134,36 @@ describe('AdminApp gate', () => {
     await vi.waitFor(() => expect(firebase.disconnect).toHaveBeenCalledTimes(1));
   });
 
-  it('leaves Firebase alone on sign-out when the waitlist was never connected here', async () => {
-    firebase.disconnect.mockReset().mockResolvedValue(undefined);
+  it('does not even import Firebase on sign-out when the waitlist was never connected here', async () => {
+    const imported = vi.fn(() => firebase);
+    vi.resetModules();
+    vi.doMock('./firebaseAdmin', imported); // a factory of this test's own: it runs on the first import
     await signOutOfAdmin();
-    await act(() => new Promise((done) => setTimeout(done, 50)));
+    await act(() => vi.dynamicImportSettled());
+    expect(imported).not.toHaveBeenCalled();
+  });
+
+  /** Ends the session the way Supabase does by itself, with no button of ours. */
+  const sessionEndsByItself = async () => {
+    serve(() => json({ super: true }));
+    await openAt('/admin/');
+    await screen.findByRole('button', { name: 'Sign out' });
+    const { supabase } = await import('./supabase'); // the same client the app is using
+    await act(() => supabase.auth.signOut({ scope: 'local' }));
+    await screen.findByRole('button', { name: 'Sign in with Google' });
+    await act(() => vi.dynamicImportSettled());
+  };
+
+  it('ends a connected waitlist session when Supabase ends the admin session itself', async () => {
+    localStorage.setItem('repknock-admin-waitlist', '1');
+    firebase.disconnect.mockReset().mockResolvedValue(undefined);
+    await sessionEndsByItself();
+    await vi.waitFor(() => expect(firebase.disconnect).toHaveBeenCalledTimes(1));
+  });
+
+  it('leaves Firebase alone then too, when the waitlist was never connected here', async () => {
+    firebase.disconnect.mockReset().mockResolvedValue(undefined);
+    await sessionEndsByItself();
     expect(firebase.disconnect).not.toHaveBeenCalled();
   });
 
@@ -158,6 +184,19 @@ describe('AdminApp sign-in notice', () => {
   afterEach(() => {
     cleanup();
     vi.unstubAllGlobals();
+  });
+
+  // Without this Google takes the browser's only account, and there is no way to choose another.
+  it('asks Google which account to use', async () => {
+    await openAt('/admin/');
+    const button = await screen.findByRole('button', { name: 'Sign in with Google' });
+    const { supabase } = await import('./supabase'); // the same client the app is using
+    const signIn = vi.spyOn(supabase.auth, 'signInWithOAuth').mockResolvedValue({ data: { provider: 'google', url: null }, error: null } as never);
+    fireEvent.click(button);
+    expect(signIn).toHaveBeenCalledWith({
+      provider: 'google',
+      options: { redirectTo: location.origin + '/admin/', queryParams: { prompt: 'select_account' } },
+    });
   });
 
   it('is gone once a session has arrived', async () => {

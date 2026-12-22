@@ -149,12 +149,54 @@ describe('Waitlist list', () => {
     expect(screen.getByText('Older', { selector: 'button' })).toBeTruthy();
   });
 
+  const NOT_LOGGED = 'Viewing the waitlist could not be logged: offline';
+
   it('says so when viewing could not be logged', async () => {
     vi.mocked(rpc).mockRejectedValue(new Error('offline'));
     open();
     await connect();
-    expect(screen.getByRole('alert').textContent).toBe('The list is shown, but viewing it could not be logged: offline');
+    expect(screen.getByRole('alert').textContent).toBe(NOT_LOGGED);
     expect(screen.getByRole('cell', { name: 'p0@example.com' })).toBeTruthy();
+  });
+
+  it('keeps saying so after a later page was logged, until a new list or Disconnect', async () => {
+    vi.mocked(waitlistPage)
+      .mockResolvedValueOnce(page(Array.from({ length: 100 }, (_, i) => entry(i)), {}))
+      .mockResolvedValue(page([entry(100)]));
+    vi.mocked(rpc).mockRejectedValueOnce(new Error('offline'));
+    vi.mocked(disconnect).mockImplementation(async () => listener(null));
+    open();
+    await connect();
+    await act(async () => void fireEvent.click(screen.getByText('Older', { selector: 'button' })));
+    expect(screen.getByText('p100@example.com')).toBeTruthy();
+    expect(screen.getByRole('alert').textContent).toBe(NOT_LOGGED);
+    await act(async () => void fireEvent.click(screen.getByRole('button', { name: 'Disconnect' })));
+    expect(screen.queryByRole('alert')).toBeNull();
+  });
+
+  it('drops the line when a new list arrives', async () => {
+    vi.mocked(rpc).mockRejectedValueOnce(new Error('offline'));
+    open();
+    await connect();
+    setUser({ uid: 'someone-else', email: 'other@example.com' });
+    // Still true of what was read before.
+    expect(screen.getByRole('alert').textContent).toBe(NOT_LOGGED);
+    vi.mocked(checkAdmin).mockResolvedValue('ok');
+    await act(async () => void fireEvent.click(screen.getByRole('button', { name: 'Load list' })));
+    expect(screen.getByRole('cell', { name: 'p0@example.com' })).toBeTruthy();
+    expect(screen.queryByRole('alert')).toBeNull();
+  });
+
+  it('does not say a discarded page is shown', async () => {
+    let answer!: (p: Page) => void;
+    vi.mocked(waitlistPage).mockReturnValue(new Promise((done) => (answer = done)));
+    vi.mocked(rpc).mockRejectedValue(new Error('offline'));
+    open();
+    await connect();
+    setUser(null);
+    await act(async () => answer(page([entry(0)])));
+    expect(screen.queryByText('p0@example.com')).toBeNull();
+    expect(screen.getByRole('alert').textContent).toBe(NOT_LOGGED);
   });
 
   it('shows hostile text as text, and copes with a missing join time, which the chart leaves out', async () => {
@@ -187,10 +229,11 @@ describe('Waitlist problems', () => {
     open();
     await connect();
     expect(screen.getByRole('alert').textContent).toMatch(/not a waitlist admin/);
+    // Signed in by now: no second popup on offer.
+    expect(screen.queryByRole('button', { name: 'Connect waitlist (Google)' })).toBeNull();
     expect(steps().textContent).toContain('admins/uid-123');
     expect(steps().textContent).toContain('firebase deploy --only firestore:rules');
     expect(screen.getByText('uid-123', { selector: 'code' })).toBeTruthy();
-    expect(connectButton()).toBeTruthy();
     expect(waitlistPage).not.toHaveBeenCalled();
     expect(rpc).not.toHaveBeenCalled();
     await act(async () => void fireEvent.click(screen.getByRole('button', { name: 'Check again' })));
@@ -233,7 +276,7 @@ describe('Waitlist problems', () => {
     await connect();
     expect(screen.getByRole('alert').textContent).toMatch(/refused to send the list/);
     expect(rpc).not.toHaveBeenCalled();
-    expect(connectButton()).toBeTruthy();
+    expect(screen.getByRole('button', { name: 'Load list' })).toBeTruthy();
   });
 });
 
@@ -245,6 +288,30 @@ describe('Waitlist session', () => {
     expect(screen.getByRole('button', { name: 'Disconnect' })).toBeTruthy();
     expect(waitlistPage).not.toHaveBeenCalled();
     expect(checkAdmin).not.toHaveBeenCalled();
+    expect(screen.queryByRole('button', { name: 'Connect waitlist (Google)' })).toBeNull();
+  });
+
+  it('loads the list for a session that is already there on a click, with no popup', async () => {
+    user = ME;
+    vi.mocked(checkAdmin).mockResolvedValue('ok');
+    open();
+    await act(async () => void fireEvent.click(screen.getByRole('button', { name: 'Load list' })));
+    expect(screen.getByRole('cell', { name: 'p0@example.com' })).toBeTruthy();
+    expect(checkAdmin).toHaveBeenCalledTimes(1);
+    expect(connectWaitlist).not.toHaveBeenCalled();
+    expect(exports_()).toEqual([{ p_kind: 'view_waitlist', p_rows: 2 }]);
+  });
+
+  it.each([
+    ['signs out', null],
+    ['changes account', { uid: 'someone-else', email: 'other@example.com' }],
+  ])('drops a problem about the old account when another tab %s', async (_, next) => {
+    popupGives('not_admin');
+    open();
+    await connect();
+    setUser(next);
+    expect(screen.queryByRole('alert')).toBeNull();
+    expect(screen.queryByText(/create the document/)).toBeNull();
   });
 
   it('keeps Connect off until Firebase has said who is signed in', () => {
@@ -270,14 +337,11 @@ describe('Waitlist session', () => {
   });
 
   it('clears the list when the session ends or changes elsewhere', async () => {
-    vi.mocked(rpc).mockRejectedValue(new Error('offline'));
     open();
     await connect();
     setUser({ uid: 'someone-else', email: 'other@example.com' });
     expect(screen.queryByText('p0@example.com')).toBeNull();
-    // The line about the list that "is shown" goes with it.
-    expect(screen.queryByRole('alert')).toBeNull();
-    expect(connectButton()).toBeTruthy();
+    expect(screen.getByRole('button', { name: 'Load list' })).toBeTruthy();
   });
 
   it('does not show a page that arrives after the session ended', async () => {

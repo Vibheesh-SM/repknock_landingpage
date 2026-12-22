@@ -292,7 +292,7 @@ describe('Overview', () => {
     expect(await screen.findByRole('group', { name: /^Duels per day by kind/ })).toBeTruthy();
     for (const title of ['New players per day', 'Active players per day', 'Dumbbells earned per day', 'Dumbbells spent per day', 'Purchases per day'])
       expect(screen.getByRole('group', { name: new RegExp(`^${title}`) })).toBeTruthy();
-    const duels = screen.getByRole('figure', { name: 'Duels per day by kind' });
+    const duels = screen.getByRole('figure', { name: /^Duels per day by kind/ });
     expect([...duels.querySelectorAll('li')].map((li) => li.textContent)).toEqual(['quick', 'ghost', 'friend', 'practice', 'bracket']);
     expect(duels.querySelectorAll('tbody tr')).toHaveLength(30);
     expect(container.innerHTML).not.toMatch(/NaN|Infinity/);
@@ -809,6 +809,32 @@ describe('Gym drafts and reloads', () => {
     expect(field.matches(':disabled')).toBe(false);
     fireEvent.click(button('Save'));
     expect(field.matches(':disabled')).toBe(true);
+  });
+});
+
+describe('Opening a player', () => {
+  // Each admin_player call is written to the audit log.
+  it('asks once, also when React runs the effect twice, and again after a change', async () => {
+    answers.admin_player = () => EMPTY_PLAYER;
+    await settle(() => render(<PlayerPage id={ID} />, { wrapper: StrictMode }));
+    expect(calls('admin_player')).toHaveLength(1);
+    fireEvent.change(screen.getByLabelText(/^Dumbbells/), { target: { value: '5' } });
+    fireEvent.change(screen.getByLabelText('Reason'), { target: { value: 'prize' } });
+    await press('Grant');
+    expect(calls('admin_player')).toHaveLength(2);
+  });
+
+  it('asks once more for each "Try again"', async () => {
+    let fail = true;
+    answers.admin_player = () => (fail ? Promise.reject(new Error('player failed')) : EMPTY_PLAYER);
+    await settle(() => render(<PlayerPage id={ID} />, { wrapper: StrictMode }));
+    expect(calls('admin_player')).toHaveLength(1);
+    await press('Try again');
+    expect(calls('admin_player')).toHaveLength(2);
+    fail = false;
+    await press('Try again');
+    expect(calls('admin_player')).toHaveLength(3);
+    expect(screen.getByRole('region', { name: 'Profile' })).toBeTruthy();
   });
 });
 

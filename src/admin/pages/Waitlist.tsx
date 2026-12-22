@@ -80,7 +80,7 @@ export function Waitlist() {
       if (uid.current !== next?.uid) {
         account.current += 1;
         setList(null);
-        setUnlogged(null);
+        setTrouble(null); // it was about the old account
       }
       uid.current = next?.uid;
       setUser(next);
@@ -105,12 +105,14 @@ export function Waitlist() {
     }
     if (asked === account.current) {
       setList({ rows: [...(before?.rows ?? []), ...page.rows], last: page.last, more: page.rows.length >= PAGE });
+      // A new list starts clean; an older page added to it leaves an earlier failure on show.
+      if (!before) setUnlogged(null);
     }
     try {
       await rpc('admin_log_export', { p_kind: 'view_waitlist', p_rows: page.rows.length });
-      setUnlogged(null);
     } catch (e) {
-      setUnlogged(`The list is shown, but viewing it could not be logged: ${message(e)}`);
+      // True also of a page that arrived too late to be shown.
+      setUnlogged(`Viewing the waitlist could not be logged: ${message(e)}`);
     }
   };
 
@@ -171,14 +173,15 @@ export function Waitlist() {
         {unlogged && <Problem>{unlogged}</Problem>}
         {!list && (
           <div className="flex flex-wrap gap-2">
-            <button type="button" className={PRIMARY} disabled={user === undefined || session.busy} onClick={() => connect(connectWaitlist)}>
-              {session.busy ? 'Waiting for Firebase…' : 'Connect waitlist (Google)'}
+            {/* Signed in already: ask with that account. Disconnect is the way to another one. */}
+            <button
+              type="button"
+              className={PRIMARY}
+              disabled={user === undefined || session.busy}
+              onClick={() => connect(user ? checkAdmin : connectWaitlist)}
+            >
+              {session.busy ? 'Waiting for Firebase…' : !user ? 'Connect waitlist (Google)' : trouble?.setup ? 'Check again' : 'Load list'}
             </button>
-            {trouble?.setup && user && (
-              <button type="button" className={GHOST} disabled={session.busy} onClick={() => connect(checkAdmin)}>
-                Check again
-              </button>
-            )}
           </div>
         )}
         {list && (

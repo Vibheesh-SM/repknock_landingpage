@@ -46,7 +46,7 @@ export function Players() {
             else setQuery(q);
           }}
         >
-          <Field label="Search by name, player code (RA-…) or email" className="grow basis-60">
+          <Field label="Search by name, player code or email" className="grow basis-60">
             <input className={INPUT} value={q} onChange={(e) => setQ(e.target.value)} />
           </Field>
           <button type="submit" className={PRIMARY}>

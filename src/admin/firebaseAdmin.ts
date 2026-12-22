@@ -25,6 +25,7 @@ import {
 import { firebaseConfig } from '../lib/firebaseConfig';
 import { PAGE } from './lib/paging';
 import { rememberConnected } from './lib/waitlistFlag';
+import { supabase } from './supabase';
 
 export type WaitlistStats = { total: number; android: number; ios: number; shown: number };
 export type WaitlistEntry = {
@@ -76,6 +77,11 @@ export async function connectWaitlist(): Promise<'ok' | 'not_admin'> {
   provider.setCustomParameters({ prompt: 'select_account' });
   await signInWithPopup(auth(), provider);
   rememberConnected(true);
+  // The admin may have signed out while the popup was open: then no Firebase session stays behind.
+  if (!(await supabase.auth.getSession()).data.session) {
+    await disconnect();
+    throw new Error('You signed out of the admin page, so Firebase was signed out too.');
+  }
   return checkAdmin();
 }
 

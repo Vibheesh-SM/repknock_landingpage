@@ -31,13 +31,14 @@ type Day = {
 
 const DUEL_KINDS = ['quick', 'ghost', 'friend', 'practice', 'bracket'];
 const CHARTS: { title: string; keys: string[]; values: (d: Day) => Record<string, number> }[] = [
-  { title: 'New players per day', keys: ['new players'], values: (d) => ({ 'new players': d.newPlayers }) },
-  { title: 'Active players per day', keys: ['active players'], values: (d) => ({ 'active players': d.active }) },
-  { title: 'Duels per day by kind', keys: DUEL_KINDS, values: (d) => d.duels },
-  { title: 'Purchases per day', keys: ['purchases'], values: (d) => ({ purchases: d.purchases }) },
+  // Each title says what the server counts (admin_series): change them together.
+  { title: 'New players per day (by sign-up day, bots left out)', keys: ['new players'], values: (d) => ({ 'new players': d.newPlayers }) },
+  { title: 'Active players per day (a duel, profile update or dumbbell entry that day; bots left out)', keys: ['active players'], values: (d) => ({ 'active players': d.active }) },
+  { title: 'Duels per day by kind (practice included, bot-only duels left out)', keys: DUEL_KINDS, values: (d) => d.duels },
+  { title: 'Purchases per day (bots left out)', keys: ['purchases'], values: (d) => ({ purchases: d.purchases }) },
   // Two charts, not one stack: earned and spent do not add up to anything.
-  { title: 'Dumbbells earned per day', keys: ['earned'], values: (d) => ({ earned: d.earned }) },
-  { title: 'Dumbbells spent per day', keys: ['spent'], values: (d) => ({ spent: d.spent }) },
+  { title: 'Dumbbells earned per day (bots left out)', keys: ['earned'], values: (d) => ({ earned: d.earned }) },
+  { title: 'Dumbbells spent per day (bots left out)', keys: ['spent'], values: (d) => ({ spent: d.spent }) },
 ];
 
 export function Overview() {
@@ -52,15 +53,15 @@ export function Overview() {
   const data = dash.data;
   const stats: [string, number, string][] = data
     ? [
-        ['Online now', data.onlineNow, 'app open in the last 2 minutes'],
-        ['Active today', data.activeToday, 'since midnight'],
-        ['Active 7 days', data.active7d, ''],
+        ['Online now', data.onlineNow, 'app open in the last 2 minutes, not bots'],
+        ['Active today', data.activeToday, 'app open since midnight, not bots'],
+        ['Active 7 days', data.active7d, 'app open in the last 7 days, not bots'],
         ['Players', data.players, 'signed-in, not bots'],
         ['Paid users', data.paidUsers, 'an active purchase or subscription'],
         ['Ever paid', data.payersEver, ''],
-        ['Duels today', data.duelsToday, 'all but practice'],
+        ['Duels today', data.duelsToday, 'all but practice, bot-only duels included'],
         ['Partner gyms', data.gyms, 'open'],
-        ['Banned', data.banned, ''],
+        ['Banned', data.banned, 'profiles, bots included'],
       ]
     : [];
   const rows = series.data;

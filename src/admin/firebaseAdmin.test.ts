@@ -33,6 +33,9 @@ vi.mock('firebase/auth', () => ({
   signInWithPopup: vi.fn(),
   signOut: vi.fn(),
 }));
+// The admin's own (Supabase) session.
+const getSession = vi.hoisted(() => vi.fn());
+vi.mock('./supabase', () => ({ supabase: { auth: { getSession } } }));
 // A query is kept as the list of what was asked for.
 vi.mock('firebase/firestore', () => ({
   getFirestore: vi.fn(() => 'db'),
@@ -55,6 +58,7 @@ const stored = new Map<string, string>();
 beforeEach(() => {
   vi.clearAllMocks();
   auth.currentUser = null;
+  getSession.mockResolvedValue({ data: { session: {} }, error: null });
   stored.clear();
   vi.stubGlobal('localStorage', {
     getItem: (k: string) => stored.get(k) ?? null,
@@ -158,6 +162,28 @@ describe('connectWaitlist', () => {
     expect(getDocFromServer).toHaveBeenCalledWith('admins/u1');
     answerDoc(null);
     expect(await checkAdmin()).toBe('not_admin');
+  });
+
+  it('leaves no Firebase session when the admin signed out while the popup was open', async () => {
+    popup();
+    answerDoc({});
+    getSession.mockResolvedValue({ data: { session: null }, error: null });
+    await expect(connectWaitlist()).rejects.toThrow('signed out');
+    expect(signOut).toHaveBeenCalledWith(auth);
+    expect(wasConnected()).toBe(false);
+    expect(getDocFromServer).not.toHaveBeenCalled();
+  });
+
+  it('asks for the admin session only after the popup has resolved', async () => {
+    let close!: () => void;
+    vi.mocked(signInWithPopup).mockReturnValue(new Promise<void>((done) => (close = done)) as never);
+    answerDoc({});
+    const connecting = connectWaitlist();
+    expect(getSession).not.toHaveBeenCalled();
+    close();
+    await connecting;
+    expect(getSession).toHaveBeenCalled();
+    expect(signOut).not.toHaveBeenCalled();
   });
 
   it('disconnect signs out of Firebase', async () => {

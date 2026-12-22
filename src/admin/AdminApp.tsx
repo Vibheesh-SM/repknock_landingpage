@@ -79,11 +79,19 @@ function dropSignInReturnFromAddress() {
   if (url.href !== location.href) history.replaceState(history.state, '', url);
 }
 
+// Set while the SIGNED_OUT on its way is one we asked for, and have dealt with already.
+let ourSignOut = false;
+
 function signOut() {
+  ourSignOut = true;
   // Local scope: signing out here must not sign the same account out of the phone app.
   void supabase.auth.signOut({ scope: 'local' });
-  // A waitlist sign-in made in this browser ends too; without one, Firebase is not even downloaded.
-  // Best effort: it must not hold up or fail this sign-out.
+  endWaitlist(); // here too: it must not depend on Supabase managing to sign out
+}
+
+// A waitlist sign-in made in this browser ends with the admin's; without one, Firebase is not even
+// downloaded. Best effort: it must not hold up or fail a sign-out.
+function endWaitlist() {
   if (wasConnected()) void import('./firebaseAdmin').then((m) => m.disconnect()).catch(() => {});
 }
 
@@ -111,7 +119,10 @@ export function AdminApp() {
   useEffect(() => {
     let live = true;
     // The session itself arrives here, starting with INITIAL_SESSION.
-    const { data } = supabase.auth.onAuthStateChange((_event, s) => {
+    const { data } = supabase.auth.onAuthStateChange((event, s) => {
+      // Also when Supabase ends the session itself, or another tab signs out.
+      if (event === 'SIGNED_OUT' && !ourSignOut) endWaitlist();
+      if (event === 'SIGNED_OUT' || s) ourSignOut = false;
       setSession(s);
       if (s) setNotice(null); // what went wrong before no longer matters
     });
@@ -168,7 +179,7 @@ export function AdminApp() {
     const signIn = () => {
       setNotice(null);
       void supabase.auth
-        .signInWithOAuth({ provider: 'google', options: { redirectTo: location.origin + '/admin/' } })
+        .signInWithOAuth({ provider: 'google', options: { redirectTo: location.origin + '/admin/', queryParams: { prompt: 'select_account' } } })
         .then(({ error }) => error && setNotice(`Sign-in failed: ${error.message}`));
     };
     return (

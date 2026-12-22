@@ -1,4 +1,4 @@
-import { useState } from 'react';
+import { useRef, useState } from 'react';
 
 import { Bars } from '../charts/Bars';
 import { Timeline } from '../charts/Timeline';
@@ -71,10 +71,16 @@ export function PlayerPage(props: { id: string; onClose?: () => void; onChanged?
 }
 
 function PlayerView({ id, onClose, onChanged }: { id: string; onClose?: () => void; onChanged?: () => void }) {
-  const { data: p, error, reload } = useLoad(() => rpc<Player>('admin_player', { p_player: id }), [id]);
+  // Opening a player is audited, so one opening asks once, also when React runs the effect twice.
+  const request = useRef<Promise<Player> | null>(null);
+  const { data: p, error, reload } = useLoad(() => (request.current ??= rpc<Player>('admin_player', { p_player: id })), [id]);
+  const again = () => {
+    request.current = null;
+    reload();
+  };
   const [version, setVersion] = useState(0);
   const changed = () => {
-    reload();
+    again();
     setVersion((v) => v + 1);
     onChanged?.();
   };
@@ -91,7 +97,7 @@ function PlayerView({ id, onClose, onChanged }: { id: string; onClose?: () => vo
           )}
           <LoadState data={p} error={error} />
           {error && (
-            <button type="button" className={GHOST} onClick={reload}>
+            <button type="button" className={GHOST} onClick={again}>
               Try again
             </button>
           )}

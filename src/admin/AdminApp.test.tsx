@@ -1,6 +1,6 @@
 // @vitest-environment jsdom
 // The real Supabase client, so these also check that it reports a failed return the way we read it.
-import { cleanup, render, screen } from '@testing-library/react';
+import { act, cleanup, render, screen } from '@testing-library/react';
 import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest';
 
 const fetched = vi.fn<typeof fetch>();
@@ -28,7 +28,7 @@ describe('AdminApp after a sign-in return', () => {
     const why = 'Access denied <img src=x onerror=alert(1)>';
     const params = new URLSearchParams({ error: 'access_denied', error_code: 'access_denied', error_description: why });
     await openAt(`/admin/?keep=1&${params}#${params}`);
-    expect((await screen.findByRole('alert')).textContent).toBe(why);
+    expect((await screen.findByRole('alert')).textContent).toBe(`Sign-in failed: ${why}`);
     expect(document.querySelector('img')).toBeNull();
     await vi.waitFor(() => expect(address()).toBe('/admin/?keep=1'));
     expect(screen.getByRole('button', { name: 'Sign in with Google' })).toBeTruthy();
@@ -40,7 +40,7 @@ describe('AdminApp after a sign-in return', () => {
       new Response(JSON.stringify({ code: 'bad_code_verifier', msg: 'code challenge does not match' }), { status: 400 }),
     );
     await openAt('/admin/?code=abc');
-    expect((await screen.findByRole('alert')).textContent).toBe('code challenge does not match');
+    expect((await screen.findByRole('alert')).textContent).toBe('Sign-in failed: code challenge does not match');
   });
 
   it('shows no message on an ordinary visit, and leaves an anchor alone', async () => {
@@ -49,5 +49,103 @@ describe('AdminApp after a sign-in return', () => {
     await new Promise((done) => setTimeout(done, 20));
     expect(screen.queryByRole('alert')).toBeNull();
     expect(address()).toBe('/admin/#top');
+  });
+});
+
+const USER = { id: '00000000-0000-4000-8000-000000000001', aud: 'authenticated', role: 'authenticated' };
+const part = (v: object) => btoa(JSON.stringify(v)).replace(/=+$/, '').replace(/\+/g, '-').replace(/\//g, '_');
+const inAnHour = () => Math.floor(Date.now() / 1000) + 3600;
+/** A made-up session, as the client stores it. Nothing checks its signature here. */
+const session = () => ({
+  access_token: `${part({ alg: 'HS256' })}.${part({ sub: USER.id, exp: inAnHour() })}.c2ln`,
+  refresh_token: 'r',
+  token_type: 'bearer',
+  expires_in: 3600,
+  expires_at: inAnHour(),
+  user: USER,
+});
+const json = (body: unknown, status = 200) =>
+  new Response(JSON.stringify(body), { status, headers: { 'content-type': 'application/json' } });
+const DASHBOARD = { onlineNow: 0, activeToday: 0, active7d: 0, players: 0, banned: 0, paidUsers: 0, payersEver: 0, duelsToday: 0, gyms: 0, products: [] };
+
+/** A fake server: `whoami` answers admin_whoami; the first tab gets empty figures. */
+function serve(whoami: () => Response) {
+  fetched.mockReset().mockImplementation(async (input) => {
+    const url = String(input);
+    if (url.endsWith('/rpc/admin_whoami')) return whoami();
+    if (url.endsWith('/rpc/admin_dashboard')) return json(DASHBOARD);
+    if (url.endsWith('/rpc/admin_series')) return json([]);
+    if (url.includes('/auth/v1/user')) return json(USER);
+    return json({});
+  });
+}
+
+describe('AdminApp gate', () => {
+  beforeEach(() => {
+    localStorage.clear();
+    localStorage.setItem('repknock-admin-auth', JSON.stringify(session()));
+    vi.stubGlobal('fetch', fetched);
+  });
+  afterEach(() => {
+    cleanup();
+    vi.unstubAllGlobals();
+  });
+
+  it('shows the tabs to the super admin', async () => {
+    serve(() => json({ super: true }));
+    await openAt('/admin/');
+    await screen.findByRole('navigation', { name: 'Sections' });
+  });
+
+  it('refuses a signed-in account that is not super', async () => {
+    serve(() => json({ super: false }));
+    await openAt('/admin/');
+    await screen.findByText('This account has no admin access.');
+    expect(screen.queryByRole('navigation')).toBeNull();
+  });
+
+  it('says why when the access check fails, and does not say "no access"', async () => {
+    serve(() => json({ message: 'server is down' }, 500));
+    await openAt('/admin/');
+    expect((await screen.findByRole('alert')).textContent).toBe('server is down');
+    expect(screen.queryByText(/no admin access/)).toBeNull();
+    expect(screen.queryByRole('navigation')).toBeNull();
+    expect(screen.getByRole('button', { name: 'Try again' })).toBeTruthy();
+  });
+
+  it('returns to sign-in on a 401, without the "Sign-in failed" prefix', async () => {
+    serve(() => json({ message: 'JWT expired' }, 401));
+    await openAt('/admin/');
+    await screen.findByRole('button', { name: 'Sign in with Google' });
+    expect(screen.getByRole('alert').textContent).toBe('Your session ended. Sign in again.');
+  });
+});
+
+describe('AdminApp sign-in notice', () => {
+  beforeEach(() => {
+    localStorage.clear();
+    serve(() => json({ super: false }));
+    vi.stubGlobal('fetch', fetched);
+  });
+  afterEach(() => {
+    cleanup();
+    vi.unstubAllGlobals();
+  });
+
+  it('is gone once a session has arrived', async () => {
+    await openAt('/admin/?error=access_denied&error_description=refused');
+    await screen.findByRole('alert');
+    const { supabase } = await import('./supabase'); // the same client the app is using
+    await act(() => supabase.auth.setSession(session()));
+    await screen.findByText('This account has no admin access.');
+    await act(() => supabase.auth.signOut({ scope: 'local' }));
+    await screen.findByRole('button', { name: 'Sign in with Google' });
+    expect(screen.queryByRole('alert')).toBeNull();
+  });
+
+  it('says sign-in did not finish when a code comes back and no session results', async () => {
+    await openAt('/admin/?code=abc'); // no stored verifier, so there is nothing to exchange it with
+    expect((await screen.findByRole('alert')).textContent).toBe('Sign-in did not finish. Try again.');
+    await vi.waitFor(() => expect(address()).toBe('/admin/'));
   });
 });

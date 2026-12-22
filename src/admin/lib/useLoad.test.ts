@@ -26,6 +26,15 @@ describe('useLoad', () => {
     expect(hook.result.current.data).toBe('new');
   });
 
+  it('a failed request for old deps does not replace newer data', async () => {
+    const { calls, load } = manual();
+    const hook = open(load);
+    hook.rerender({ id: 2 });
+    await act(async () => calls[1].resolve('new'));
+    await act(async () => calls[0].reject(new Error('late failure')));
+    expect(hook.result.current).toMatchObject({ data: 'new', error: null });
+  });
+
   it('starts empty for new deps', async () => {
     const { calls, load } = manual();
     const hook = open(load);

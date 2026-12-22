@@ -17,9 +17,9 @@ function barPath(x: number, y: number, w: number, h: number, r: number): string 
 
 /**
  * Stacked bars, one per day. The first five keys have their own look, in the order given, and a sixth is
- * grey; from seven keys on, those after the fifth are drawn together as "Other". `tone="error"` draws them
- * in crimson, which has four looks: a fifth key is grey, and from six on those after the fourth are "Other".
- * The keys in "Other" are named under the legend, and the readout gives each one's value. The table always
+ * grey; from seven keys on, those after the fifth are drawn together as "All others". `tone="error"` draws them
+ * in crimson, which has four looks: a fifth key is grey, and from six on those after the fourth are "All others".
+ * The keys in "All others" are named under the legend, and the readout gives each one's value. The table always
  * lists every key.
  */
 export function Bars({
@@ -45,10 +45,10 @@ export function Bars({
   }
 
   const rows = data.map((d) => d.values ?? {});
-  // One key more than there are looks keeps its name, in grey; past that the grey place is "Other".
+  // One key more than there are looks keeps its name, in grey; past that the grey place is "All others".
   const own = tone === 'error' ? ERROR_SLOTS : SLOTS;
   const folded = keys.length > own + 1;
-  const names = folded ? [...keys.slice(0, own).map(seriesName), 'Other'] : keys.map(seriesName);
+  const names = folded ? [...keys.slice(0, own).map(seriesName), 'All others'] : keys.map(seriesName);
   const shown = stack(rows, keys).map((segments) => {
     const values = segments.map((s) => s.end - s.start);
     return folded ? [...values.slice(0, own), values.slice(own).reduce((a, b) => a + b, 0)] : values;
@@ -132,7 +132,7 @@ export function Bars({
                   <strong className="font-mono-code text-(--ink-primary)">{amount(shown[active]![k]!)}</strong> {name}
                 </div>
               ))}
-              {/* What "Other" is made of that day, side by side so a dozen kinds stay short. */}
+              {/* What "All others" is made of that day, side by side so a dozen kinds stay short. */}
               {rest.some((key) => num(rows[active]![key]) > 0) && (
                 <div className="flex flex-wrap gap-x-2 border-l border-(--border-medium) pl-2">
                   {rest.map((key, k) =>
@@ -161,7 +161,7 @@ export function Bars({
           }))}
         />
       )}
-      {folded && <p className="mt-1 text-xs wrap-anywhere text-(--ink-muted)">Other: {rest.map(seriesName).join(', ')}</p>}
+      {folded && <p className="mt-1 text-xs wrap-anywhere text-(--ink-muted)">All others: {rest.map(seriesName).join(', ')}</p>}
       <SrTable
         caption={title}
         head={['Day', ...keys.map(seriesName)]}

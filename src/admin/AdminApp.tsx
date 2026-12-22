@@ -45,10 +45,11 @@ const TABS = Object.keys(PAGES) as Tab[];
 type Who = { super: boolean; email: string | null };
 type Access = { userId: string; who: Who | null; error: string | null };
 
-/** Removes what a refused or failed sign-in left in the address, so a reload does not repeat it. */
-function dropAuthErrorFromAddress() {
+/** Removes what a sign-in return left in the address, so a reload does not repeat it. */
+function dropSignInReturnFromAddress() {
   const names = ['error', 'error_code', 'error_description'];
   const url = new URL(location.href);
+  url.searchParams.delete('code'); // the exchange is over by now, whether or not it worked
   const hash = new URLSearchParams(url.hash.slice(1));
   names.forEach((name) => url.searchParams.delete(name));
   // An ordinary anchor is not a list of parameters: rewrite the hash only if it holds one of these.
@@ -90,15 +91,23 @@ export function AdminApp() {
   useEffect(() => {
     let live = true;
     // The session itself arrives here, starting with INITIAL_SESSION.
-    const { data } = supabase.auth.onAuthStateChange((_event, s) => setSession(s));
+    const { data } = supabase.auth.onAuthStateChange((_event, s) => {
+      setSession(s);
+      if (s) setNotice(null); // what went wrong before no longer matters
+    });
+    // Read before the client can tidy the address.
+    const returned = new URLSearchParams(location.search).has('code');
     // That event carries no reason, so ask why a sign-in return or a stored session did not work.
     void (async () => {
       const started = await supabase.auth.initialize();
       const stored = await supabase.auth.getSession();
       if (!live) return;
       const failure = started.error ?? stored.error;
-      if (failure && !stored.data.session) setNotice(failure.message);
-      dropAuthErrorFromAddress();
+      if (!stored.data.session) {
+        if (failure) setNotice(`Sign-in failed: ${failure.message}`);
+        else if (returned) setNotice('Sign-in did not finish. Try again.');
+      }
+      dropSignInReturnFromAddress();
     })();
     return () => {
       live = false;
@@ -140,7 +149,7 @@ export function AdminApp() {
       setNotice(null);
       void supabase.auth
         .signInWithOAuth({ provider: 'google', options: { redirectTo: location.origin + '/admin/' } })
-        .then(({ error }) => error && setNotice(error.message));
+        .then(({ error }) => error && setNotice(`Sign-in failed: ${error.message}`));
     };
     return (
       <Center>

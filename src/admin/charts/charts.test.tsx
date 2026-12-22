@@ -70,7 +70,7 @@ describe('Bars', () => {
     const keys = ['a', 'b', 'c', 'd', 'e', 'f', 'g', 'h'];
     const data = [{ day: '2026-12-01', values: { a: 1, f: 7, g: 0, h: 3 } as Record<string, number> }];
     render(<Bars tone={tone} data={data} keys={keys} title="Actions" />);
-    const rest = tone === 'error' ? 'Other: e, f, g, h' : 'Other: f, g, h';
+    const rest = tone === 'error' ? 'All others: e, f, g, h' : 'All others: f, g, h';
     expect(screen.getByText(rest)).toBeTruthy();
     const chart = screen.getByRole('group', { name: /Actions/ });
     fireEvent.focus(chart);
@@ -97,7 +97,7 @@ describe('Bars', () => {
     const data = [{ day: '2026-12-01', values: Object.fromEntries(keys.map((k) => [k, 1])) }];
     const { container } = render(<Bars data={data} keys={keys} title="Actions" />);
     const legend = [...container.querySelectorAll('li')].map((li) => li.textContent);
-    expect(legend).toEqual(['a', 'b', 'c', 'd', 'e', 'Other']);
+    expect(legend).toEqual(['a', 'b', 'c', 'd', 'e', 'All others']);
     expect([...container.querySelectorAll('th')].map((th) => th.textContent)).toEqual(['Day', ...keys]);
     expectDrawable(container);
   });
@@ -118,7 +118,7 @@ describe('Bars', () => {
     const keys = ['a', 'b', 'c', 'd', 'e', 'f'];
     const data = [{ day: '2026-12-01', values: Object.fromEntries(keys.map((k) => [k, 1])) }];
     const { container } = render(<Bars tone="error" data={data} keys={keys} title="Errors" />);
-    expect([...container.querySelectorAll('li')].map((li) => li.textContent)).toEqual(['a', 'b', 'c', 'd', 'Other']);
+    expect([...container.querySelectorAll('li')].map((li) => li.textContent)).toEqual(['a', 'b', 'c', 'd', 'All others']);
     const fills = [...container.querySelectorAll('li rect')].map((r) => r.getAttribute('style'));
     expect(new Set(fills).size).toBe(fills.length);
   });

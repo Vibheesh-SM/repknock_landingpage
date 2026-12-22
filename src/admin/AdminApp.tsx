@@ -1,5 +1,5 @@
 import type { Session } from '@supabase/supabase-js';
-import { useEffect, useState, type ReactElement, type ReactNode } from 'react';
+import { lazy, Suspense, useEffect, useState, type ComponentType, type ReactNode } from 'react';
 
 import { BugReports } from './pages/BugReports';
 import { Config } from './pages/Config';
@@ -14,7 +14,7 @@ import { Purchases } from './pages/Purchases';
 import { Reports } from './pages/Reports';
 import { Seasons } from './pages/Seasons';
 import { Social } from './pages/Social';
-import { GHOST, PRIMARY } from './pages/ui';
+import { GHOST, Muted, PRIMARY, Problem } from './pages/ui';
 import { onAuthError, rpc, supabase } from './supabase';
 
 export type Tab =
@@ -33,12 +33,16 @@ export type Tab =
   | 'Logs'
   | 'Config';
 
-function Placeholder() {
-  return <p className="text-(--ink-muted)">Nothing here yet.</p>;
-}
+// The waitlist is in Firebase, which only its tab (and sign-out) loads.
+const Waitlist = lazy(() =>
+  import('./pages/Waitlist').then(
+    (m) => ({ default: m.Waitlist }),
+    () => ({ default: () => <Problem>The waitlist tab did not load. Reload the page.</Problem> }),
+  ),
+);
 
 /** One component per tab, in the order the tabs are shown. */
-const PAGES: Record<Tab, () => ReactElement> = {
+const PAGES: Record<Tab, ComponentType> = {
   Overview,
   Players,
   Duels,
@@ -50,7 +54,7 @@ const PAGES: Record<Tab, () => ReactElement> = {
   Reports,
   'Bug reports': BugReports,
   'Gyms & events': GymsEvents,
-  Waitlist: Placeholder,
+  Waitlist,
   Logs,
   Config,
 };
@@ -74,8 +78,12 @@ function dropSignInReturnFromAddress() {
   if (url.href !== location.href) history.replaceState(history.state, '', url);
 }
 
-// Local scope: signing out here must not sign the same account out of the phone app.
-const signOut = () => void supabase.auth.signOut({ scope: 'local' });
+function signOut() {
+  // Local scope: signing out here must not sign the same account out of the phone app.
+  void supabase.auth.signOut({ scope: 'local' });
+  // The waitlist's Firebase session ends too. Best effort: it must not hold up or fail this sign-out.
+  void import('./firebaseAdmin').then((m) => m.disconnect()).catch(() => {});
+}
 
 function Center({ children }: { children: ReactNode }) {
   return (
@@ -243,7 +251,9 @@ export function AdminApp() {
           <h2 className="text-xl">{tab}</h2>
           <p className="text-xs text-(--ink-muted)">Times are in India time.</p>
         </div>
-        <Page key={tab} />
+        <Suspense fallback={<Muted>Loading…</Muted>}>
+          <Page key={tab} />
+        </Suspense>
       </main>
     </>
   );

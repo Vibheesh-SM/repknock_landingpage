@@ -1,6 +1,7 @@
 import { useState } from 'react';
 
 import { Bars } from '../charts/Bars';
+import { saveCsv } from '../lib/download';
 import { fmtTime, toCsv } from '../lib/format';
 import { cursor, offset } from '../lib/paging';
 import { useLoad } from '../lib/useLoad';
@@ -50,12 +51,7 @@ export function Purchases() {
   };
   const download = () =>
     void run(async () => {
-      const blob = new Blob([toCsv(rows, COLUMNS)], { type: 'text/csv;charset=utf-8' });
-      const a = document.createElement('a');
-      a.href = URL.createObjectURL(blob);
-      a.download = `repknock-transactions-${today()}.csv`;
-      a.click();
-      URL.revokeObjectURL(a.href);
+      saveCsv(`repknock-transactions-${today()}.csv`, toCsv(rows, COLUMNS));
       try {
         await rpc('admin_log_export', { p_kind: 'transactions', p_rows: rows.length });
       } catch (e) {

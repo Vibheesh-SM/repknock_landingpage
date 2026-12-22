@@ -1,9 +1,13 @@
 // @vitest-environment jsdom
 // The real Supabase client, so these also check that it reports a failed return the way we read it.
-import { act, cleanup, render, screen } from '@testing-library/react';
+import { act, cleanup, fireEvent, render, screen } from '@testing-library/react';
 import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest';
 
 const fetched = vi.fn<typeof fetch>();
+
+// Signing out also ends the waitlist's Firebase session; the real SDK stays out of these tests.
+const firebase = vi.hoisted(() => ({ disconnect: vi.fn<() => Promise<void>>() }));
+vi.mock('./firebaseAdmin', () => firebase);
 
 async function openAt(path: string) {
   window.history.replaceState(null, '', path);
@@ -111,6 +115,15 @@ describe('AdminApp gate', () => {
     expect(screen.queryByText(/no admin access/)).toBeNull();
     expect(screen.queryByRole('navigation')).toBeNull();
     expect(screen.getByRole('button', { name: 'Try again' })).toBeTruthy();
+  });
+
+  it('ends the Firebase session too on sign-out, and signs out even when that fails', async () => {
+    firebase.disconnect.mockReset().mockRejectedValue(new Error('unreachable'));
+    serve(() => json({ super: true }));
+    await openAt('/admin/');
+    fireEvent.click(await screen.findByRole('button', { name: 'Sign out' }));
+    await screen.findByRole('button', { name: 'Sign in with Google' });
+    await vi.waitFor(() => expect(firebase.disconnect).toHaveBeenCalledTimes(1));
   });
 
   it('returns to sign-in on a 401, without the "Sign-in failed" prefix', async () => {

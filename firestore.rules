@@ -9,7 +9,8 @@ rules_version = '2';
 //
 // 1. Collection: waitlist
 //    Document ID: {emailId} (normalized lowercase email address)
-//    Operations: Unauthenticated create-only (read, update, delete denied)
+//    Operations: Unauthenticated create; a signed-in owner may get their own entry; waitlist
+//                admins may get and list; update and delete denied
 //    Fields:
 //      - email: string (required, immutable, 4..254 chars, lowercase, valid email, must equal emailId)
 //      - callsign: string (required, immutable, 3..20 chars, matches ^[A-Z0-9_]{3,20}$)
@@ -53,6 +54,13 @@ service cloud.firestore {
     // Check if user owns the resource (for user-owned documents)
     function isOwner(userId) {
       return isAuthenticated() && request.auth.uid == userId;
+    }
+
+    // The admin page's waitlist list: the account has a document in admins/.
+    // That document is made by hand in the Firebase console; no client can write it.
+    function isWaitlistAdmin() {
+      return isAuthenticated() &&
+        exists(/databases/$(database)/documents/admins/$(request.auth.uid));
     }
 
     // Validate required fields exist
@@ -209,16 +217,22 @@ service cloud.firestore {
     // Collection Rules
     // ===============================================================
 
-    // Private PII waitlist entries: unauthenticated create-only.
-    // Deny all reads (get/list) to protect subscriber emails, and deny
-    // updates/deletes so entries are immutable once enrolled.
+    // Private PII waitlist entries: anyone may create their own. Reading is for the
+    // owner (single get) and waitlist admins (get and list), to protect subscriber
+    // emails. Updates/deletes are denied so entries are immutable once enrolled.
     match /waitlist/{emailId} {
       allow create: if isValidWaitlistEntry(request.resource.data, emailId);
-      allow get: if isAuthenticated() &&
+      allow get: if (isAuthenticated() &&
         request.auth.token.email != null &&
-        request.auth.token.email.lower() == emailId;
-      allow list: if false;
+        request.auth.token.email.lower() == emailId) || isWaitlistAdmin();
+      allow list: if isWaitlistAdmin();
       allow update, delete: if false;
+    }
+
+    // Waitlist admins: an account may look up its own entry, nothing else.
+    match /admins/{uid} {
+      allow get: if isAuthenticated() && request.auth.uid == uid;
+      allow list, write: if false;
     }
 
     // Unique callsign lock: allow single-document lookup to check availability,

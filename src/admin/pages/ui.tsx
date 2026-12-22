@@ -34,8 +34,21 @@ export function Field({ label, className = '', children }: { label: string; clas
   );
 }
 
+/** The most characters of one value on the page. */
+const JSON_CHARS = 50_000;
+
+/** Players store some of these values, so none may break the page around it, however deep or long. */
+function jsonText(value: unknown) {
+  try {
+    const text = JSON.stringify(value, null, 2);
+    return text?.length > JSON_CHARS ? `${text.slice(0, JSON_CHARS)}\n… cut here: ${text.length} characters in all` : text;
+  } catch {
+    return 'This value is nested too deeply to show.';
+  }
+}
+
 export function Json({ value }: { value: unknown }) {
-  return <pre className="font-mono-code max-h-64 overflow-auto rounded-lg bg-(--bg-obsidian) p-3 text-xs">{JSON.stringify(value, null, 2)}</pre>;
+  return <pre className="font-mono-code max-h-64 overflow-auto rounded-lg bg-(--bg-obsidian) p-3 text-xs">{jsonText(value)}</pre>;
 }
 
 export function Facts({ items }: { items: [string, ReactNode][] }) {
@@ -82,6 +95,9 @@ export class Boundary extends Component<{ children: ReactNode; onBack?: () => vo
           </button>
         )}
         <Problem>This page could not be shown: {this.state.why}</Problem>
+        <button type="button" className={GHOST} onClick={() => this.setState({ why: null })}>
+          Try again
+        </button>
       </div>
     );
   }

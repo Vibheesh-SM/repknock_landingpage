@@ -552,6 +552,23 @@ describe('Gym drafts and reloads', () => {
     expect(editButton().disabled).toBe(true);
   });
 
+  it('does not edit from the old pins when the reply to a pin save was lost', async () => {
+    let n = 0;
+    answers.admin_gym_locations = () => (n++ === 0 ? [{ id: 'g1', lat: 1, lon: 2 }] : new Promise(() => {}));
+    answers.admin_gyms = () => [GYM];
+    answers.admin_save_gym = () => 'g1';
+    answers.admin_set_gym_location = () => Promise.reject(new Error('reply lost'));
+    render(<GymsEvents />);
+    await vi.waitFor(() => expect(editButton().disabled).toBe(false));
+    fireEvent.click(editButton());
+    fireEvent.click(button('Save'));
+    expect((await screen.findByRole('alert')).textContent).toBe('reply lost');
+    expect(editButton().disabled).toBe(true);
+    expect(button('Save').disabled).toBe(true);
+    expect(calls('admin_gym_locations')).toHaveLength(2);
+    expect(calls('admin_gyms')).toHaveLength(2);
+  });
+
   it('offers to try again when the gym list did not load', async () => {
     let fail = true;
     answers.admin_gyms = () => (fail ? Promise.reject(new Error('gyms failed')) : [GYM]);
@@ -667,6 +684,14 @@ describe('Duels', () => {
     expect(screen.queryByRole('button', { name: 'Older' })).toBeNull();
   });
 
+  it('shows the id of a player with no name', async () => {
+    answers.admin_duels = () => [duelRow(1, { a_name: null, b_name: '' })];
+    render(<Duels />);
+    const table = within(await screen.findByRole('region', { name: 'Duels' }));
+    expect(await table.findByText(ID)).toBeTruthy();
+    expect(table.getByText(B)).toBeTruthy();
+  });
+
   it('starts from the first page when a filter changes, and drops a late answer for the old one', async () => {
     let arrive: (v: unknown) => void = () => {};
     answers.admin_duels = (args) => {
@@ -769,10 +794,38 @@ describe('Right now', () => {
   it('never has two requests out', async () => {
     answers.admin_live_lobby = () => new Promise(() => {});
     render(<Duels />);
-    await tick(30_000);
+    await tick(15_000);
     await show('hidden');
     await show('visible');
     expect(calls('admin_live_lobby')).toHaveLength(1);
+  });
+
+  it('gives up on a request that never settles, goes on asking, and ignores the late answer', async () => {
+    let late: (v: unknown) => void = () => {};
+    let n = 0;
+    answers.admin_live_lobby = () => {
+      n++;
+      if (n === 2) return new Promise((resolve) => (late = resolve));
+      return { challenges: [{ ...open, code: `CODE${n}` }], queue: [] };
+    };
+    vi.setSystemTime(new Date('2026-12-22T06:00:00Z'));
+    render(<Duels />);
+    await tick(0);
+    const read = () => screen.getByText(/^Last read at/).textContent;
+    expect(read()).toContain('11:30');
+    await tick(10_000); // the second request starts
+    await tick(19_000);
+    expect(screen.queryByRole('alert')).toBeNull();
+    await tick(1_000);
+    expect(screen.getByRole('alert').textContent).toBe('The server did not answer in 20 seconds.');
+    expect(screen.getByText('CODE1')).toBeTruthy();
+    expect(read()).toContain('11:30');
+    await tick(60_000 - 10_000);
+    expect(screen.getByText(`CODE${n}`)).toBeTruthy();
+    expect(n).toBeGreaterThan(2);
+    expect(read()).toContain('11:31');
+    await act(async () => late({ challenges: [{ ...open, code: 'LATE' }], queue: [] }));
+    expect(screen.queryByText('LATE')).toBeNull();
   });
 
   it('rests while a duel is open', async () => {
@@ -799,6 +852,8 @@ describe('DuelPage', () => {
     expect(rows()[0]!.textContent).toContain('2 counted, 1 dropped');
     expect(rows()[1]!.textContent).toContain('1 counted, 0 dropped');
     expect(screen.queryByText(/may be wrong/)).toBeNull();
+    expect(screen.getByText('The server stores only how many reps were dropped; this page works out which by the same rule.')).toBeTruthy();
+    expect(screen.queryByText(/^Not judged/)).toBeNull();
     expect(section('Stored result').querySelector('pre')!.textContent).toContain('"reason": "reps"');
     expect(within(section('Reps')).getAllByRole('row')).toHaveLength(5);
     expect(document.querySelector('img')).toBeNull();
@@ -811,6 +866,32 @@ describe('DuelPage', () => {
     view.rerender(<DuelPage id={DUEL} />);
     await act(async () => {});
     expect(calls('admin_duel')).toEqual([{ p_id: DUEL }]);
+  });
+
+  it.each([
+    ['live', null],
+    ['cancelled', { cancelled: 'not_ready', notReady: [B] }],
+  ])('marks nothing as counted or dropped while a %s duel has no judgement', async (status, result) => {
+    answers.admin_duel = () => ({ ...DUEL_ANSWER, duel: { ...DUEL_ANSWER.duel, status, result } });
+    render(<DuelPage id={DUEL} />);
+    expect(await screen.findByText('Not judged: every received rep is shown.')).toBeTruthy();
+    expect(screen.queryByText(/this page works out/)).toBeNull();
+    const figure = screen.getByRole('figure', { name: 'Reps over the duel' });
+    expect(rows()[0]!.textContent).toContain('3 received');
+    expect(figure.textContent).not.toMatch(/counted|dropped/);
+    const counted = within(section('Reps')).getAllByRole('row').slice(1).map((r) => r.lastChild!.textContent);
+    expect(counted).toEqual(['—', '—', '—', '—']);
+  });
+
+  it('warns when its marks do not add up to the stored count, even with nothing dropped', async () => {
+    // The third rep reached the server after the duel had been judged.
+    answers.admin_duel = () => ({
+      ...DUEL_ANSWER,
+      duel: { ...DUEL_ANSWER.duel, result: { ...DUEL_ANSWER.duel.result, counted: { [ID]: 2, [B]: 1 }, dropped: { [ID]: 0, [B]: 0 } } },
+    });
+    render(<DuelPage id={DUEL} />);
+    expect((await screen.findByRole('alert')).textContent).toContain('do not match the stored judgement (2 counted, 0 dropped)');
+    expect(screen.getAllByRole('alert')).toHaveLength(1);
   });
 
   it('copes with a waiting duel: no result, no reps, a player who is null', async () => {

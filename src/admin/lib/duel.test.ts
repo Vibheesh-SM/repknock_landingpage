@@ -40,4 +40,12 @@ describe('markReps', () => {
     expect(markReps(reps, START, END, { dropped: { a: 1, b: 1 } }).unsure).toEqual(['a']);
     expect(markReps(reps, null, null, { dropped: { b: 1 } }).unsure).toEqual(['b']);
   });
+
+  it('warns when the kept reps do not add up to the stored count, except for a recording', () => {
+    const reps = [rep(1, 1000), rep(2, 5000), rep(1, 1000, 1100, 'b')];
+    const result = { dropped: { a: 0, b: 0 }, counted: { a: 1, b: 17 } };
+    expect(markReps(reps, START, END, result).unsure).toEqual(['a', 'b']);
+    expect(markReps(reps, START, END, result, 'b').unsure).toEqual(['a']);
+    expect(markReps(reps, START, END, { dropped: {}, counted: { a: 2, b: 1 } }).unsure).toEqual([]);
+  });
 });

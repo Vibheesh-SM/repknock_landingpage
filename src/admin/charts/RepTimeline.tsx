@@ -28,17 +28,20 @@ function Mark({ x = 0, y = 0, kept, color = 'var(--ink-secondary)' }: { x?: numb
 /**
  * One row of ticks per player on a 0–60 s axis. A rep outside the axis is drawn at its edge and keeps its
  * real time in the readout and the table. Reps of someone who is not in `players` get a row of their own.
+ * Without a judgement (`judged` false) every rep is only "received".
  */
 export function RepTimeline({
   startsAt,
   endsAt,
   reps,
   players,
+  judged = true,
 }: {
   startsAt: string | null;
   endsAt: string | null;
   reps: Rep[];
   players: (Player | null | undefined)[];
+  judged?: boolean;
 }) {
   const [ref, width] = useWidth();
   const known = players.filter((p): p is Player => !!p);
@@ -67,7 +70,7 @@ export function RepTimeline({
   const x = (ms: number) => SIDE + (clamp(Number.isFinite(ms) ? ms : 0, 0, END_MS) / END_MS) * plot;
   const start = startsAt ? Date.parse(startsAt) : Number.NaN;
   const received = (at: string | null) => (at ? seconds(Date.parse(at) - start) : '—');
-  const state = (rep: Rep) => (rep.kept ? 'counted' : 'dropped');
+  const state = (rep: Rep) => (!judged ? 'received' : rep.kept ? 'counted' : 'dropped');
   const read = active === null ? null : flat[active]!;
 
   const onPointerMove = (e: PointerEvent<SVGSVGElement>, r: number) => {
@@ -96,7 +99,9 @@ export function RepTimeline({
                   </span>
                 </span>
                 <span className="font-mono-code text-(--ink-muted)">
-                  {row.reps.filter((rep) => rep.kept).length} counted, {row.reps.filter((rep) => !rep.kept).length} dropped
+                  {judged
+                    ? `${row.reps.filter((rep) => rep.kept).length} counted, ${row.reps.filter((rep) => !rep.kept).length} dropped`
+                    : `${row.reps.length} received`}
                 </span>
               </div>
               <div>
@@ -151,10 +156,13 @@ export function RepTimeline({
         </svg>
       </div>
       <Legend
-        items={[
-          { name: 'counted', swatch: <Mark kept /> },
-          { name: 'dropped', swatch: <Mark kept={false} /> },
-        ].map(({ name, swatch }) => ({
+        items={(judged
+          ? [
+              { name: 'counted', swatch: <Mark kept /> },
+              { name: 'dropped', swatch: <Mark kept={false} /> },
+            ]
+          : [{ name: 'received', swatch: <Mark kept /> }]
+        ).map(({ name, swatch }) => ({
           name,
           // A tick is taller than the 10 px key, so it is drawn smaller there.
           swatch: <g transform="translate(8 5) scale(0.55)">{swatch}</g>,

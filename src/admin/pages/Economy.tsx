@@ -8,7 +8,7 @@ import { useLoad } from '../lib/useLoad';
 import { rpc } from '../supabase';
 import { daySeries, today } from './days';
 import { BotsSwitch, Choice, PagedList, PlayerFilter } from './Paged';
-import { Card, DataTable, GHOST, LoadState, Long, Mono } from './ui';
+import { Card, DataTable, GHOST, LoadState, Long, Mono, Muted } from './ui';
 
 type Day = { day: string; earnedByKind: Record<string, number>; spentByKind: Record<string, number> };
 type Entry = { at: string; id: string; player: string; name: string | null; source: string; kind: string; delta: number };
@@ -60,7 +60,6 @@ export function Economy() {
         </div>
       )}
       <div className="flex flex-wrap items-end gap-2">
-        <Choice label="Kind" value={kind} options={[['', 'all'], ...EARNED.map((k) => [k, k] as [string, string])]} onChange={setKind} />
         <PlayerFilter onApply={setPlayer} />
         <BotsSwitch on={bots} onChange={setBots} />
         <button type="button" className={GHOST} onClick={refresh}>
@@ -68,6 +67,7 @@ export function Economy() {
         </button>
       </div>
       <Card title="Ledger">
+        <Choice label="Kind" value={kind} options={[['', 'all'], ...EARNED.map((k) => [k, k] as [string, string])]} onChange={setKind} />
         <PagedList
           key={JSON.stringify([kind, player, bots, n])}
           load={(last: Entry | null) =>
@@ -99,6 +99,7 @@ export function Economy() {
           ]}
           onChange={setOrder}
         />
+        <Muted>Every wallet: the player id above does not narrow this list.</Muted>
         <PagedList
           key={JSON.stringify([order, bots, n])}
           more="More"

@@ -119,7 +119,9 @@ function Detail({ data }: { data: Duel }) {
     return { id, player, ready, state, seenAt, left, recording, name: recording ? `${name} (recording)` : name };
   });
   const nameOf = (id: string) => sides.find((s) => s.id === id)?.name ?? id.slice(0, 8);
-  const { reps, unsure } = markReps(data.reps ?? [], d.starts_at, d.ends_at, result);
+  // Only a judged duel says which reps count.
+  const judged = !!result?.dropped;
+  const { reps, unsure } = markReps(data.reps ?? [], d.starts_at, d.ends_at, result, sides.find((s) => s.recording)?.id);
   const start = Date.parse(d.starts_at ?? '');
   const seconds = (ms: number) => (Number.isFinite(ms) ? `${(ms / 1000).toFixed(1)} s` : '—');
 
@@ -178,10 +180,17 @@ function Detail({ data }: { data: Duel }) {
       {ghost && <Muted>The recorded side of a ghost duel: its reps are not stored with this duel, only its count.</Muted>}
       {unsure.map((player) => (
         <Problem key={player}>
-          The server dropped {result?.dropped?.[player]} of the reps of {nameOf(player)}. This page could not tell which, so their marks may be wrong.
+          This page's marks for {nameOf(player)} do not match the stored judgement ({result?.counted?.[player] ?? '—'} counted,{' '}
+          {result?.dropped?.[player] ?? 0} dropped), so they may be wrong. A rep can also reach the server after the duel was judged.
         </Problem>
       ))}
+      <Muted>
+        {judged
+          ? 'The server stores only how many reps were dropped; this page works out which by the same rule.'
+          : 'Not judged: every received rep is shown.'}
+      </Muted>
       <RepTimeline
+        judged={judged}
         startsAt={d.starts_at ?? null}
         endsAt={d.ends_at ?? null}
         reps={reps}
@@ -197,7 +206,7 @@ function Detail({ data }: { data: Duel }) {
             ['Time in the duel', (r) => <Mono>{seconds(r.tMs)}</Mono>],
             ['Depth', (r) => <Mono>{r.depthDeg === null ? '—' : `${Math.round(r.depthDeg)}°`}</Mono>],
             ['Received after the start', (r) => <Mono>{seconds(Date.parse(r.receivedAt ?? '') - start)}</Mono>],
-            ['Counted', (r) => (r.kept ? 'yes' : 'dropped')],
+            ['Counted', (r) => (!judged ? '—' : r.kept ? 'yes' : 'dropped')],
           ]}
           empty="No reps were received."
         />

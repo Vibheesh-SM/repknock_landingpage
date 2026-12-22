@@ -93,9 +93,9 @@ function DuelList({ open, hidden }: { open: (id: string) => void; hidden: boolea
                 ['When', (d) => <Mono>{fmtTime(d.at)}</Mono>],
                 ['Kind', (d) => d.kind],
                 ['Status', (d) => d.status],
-                ['First player', (d) => <Long>{d.a_name}</Long>],
+                ['First player', (d) => <Long>{d.a_name || d.a}</Long>],
                 ['Reps', (d) => d.a_count ?? '—'],
-                ['Second player', (d) => <Long>{d.b_name}</Long>],
+                ['Second player', (d) => <Long>{d.b_name || d.b}</Long>],
                 ['Reps', (d) => d.b_count ?? '—'],
                 ['Result', winner],
                 ['', (d) => (d.ranked ? <Pill>ranked</Pill> : null)],
@@ -123,13 +123,24 @@ type Lobby = {
 };
 
 const EVERY_MS = 10_000;
+const GIVE_UP_MS = 20_000;
+
+/** The lobby, or an error when no answer comes. A later answer goes nowhere. */
+function askLobby() {
+  return new Promise<Lobby>((resolve, reject) => {
+    const timer = setTimeout(() => reject(new Error(`The server did not answer in ${GIVE_UP_MS / 1000} seconds.`)), GIVE_UP_MS);
+    rpc<Lobby>('admin_live_lobby')
+      .then(resolve, reject)
+      .finally(() => clearTimeout(timer));
+  });
+}
 
 /**
  * Asks for the lobby now and then 10 s after each answer, while the browser page is visible and not
- * `paused`. One request at a time. An error leaves the last answer on screen.
+ * `paused`. One request at a time, given up after 20 s. An error leaves the last answer on screen.
  */
 function useLobby(paused: boolean) {
-  const [state, setState] = useState<{ data: Lobby | null; error: string | null }>({ data: null, error: null });
+  const [state, setState] = useState<{ data: Lobby | null; at: number | null; error: string | null }>({ data: null, at: null, error: null });
   const request = useRef<Promise<Lobby> | null>(null);
   useEffect(() => {
     if (paused) return;
@@ -141,10 +152,10 @@ function useLobby(paused: boolean) {
       if (!live || waiting || document.visibilityState !== 'visible') return;
       waiting = true;
       try {
-        const data = await (request.current ??= rpc<Lobby>('admin_live_lobby').finally(() => (request.current = null)));
-        if (live) setState({ data, error: null });
+        const data = await (request.current ??= askLobby().finally(() => (request.current = null)));
+        if (live) setState({ data, at: Date.now(), error: null });
       } catch (e) {
-        if (live) setState((old) => ({ data: old.data, error: e instanceof Error ? e.message : String(e) }));
+        if (live) setState((old) => ({ ...old, error: e instanceof Error ? e.message : String(e) }));
       }
       waiting = false;
       if (live && document.visibilityState === 'visible') timer = setTimeout(ask, EVERY_MS);
@@ -162,7 +173,7 @@ function useLobby(paused: boolean) {
 }
 
 function LiveLobby({ bots, paused, open }: { bots: boolean; paused: boolean; open: (id: string) => void }) {
-  const { data, error } = useLobby(paused);
+  const { data, at, error } = useLobby(paused);
   const queue = (data?.queue ?? []).filter((q) => bots || !q.isBot);
   const hiddenBots = (data?.queue?.length ?? 0) - queue.length;
   const when = (t: string) => <Mono>{fmtTime(t)}</Mono>;
@@ -170,6 +181,7 @@ function LiveLobby({ bots, paused, open }: { bots: boolean; paused: boolean; ope
   return (
     <Card title="Right now">
       <Muted>Read again every 10 seconds while this is on screen.</Muted>
+      {at !== null && <Muted>Last read at {fmtTime(at)}.</Muted>}
       {error && <Problem>{error}</Problem>}
       {!error && <LoadState data={data} error={null} />}
       {data && (

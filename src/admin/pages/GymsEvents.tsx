@@ -62,11 +62,15 @@ function Gyms({ gyms }: { gyms: { data: Gym[] | null; error: string | null; relo
         .map((e) => e.trim())
         .filter(Boolean);
       await rpc('admin_set_gym_owners', { p_gym: id, p_emails: owners });
-      await rpc('admin_set_gym_location', { p_gym: id, p_lat: pin.lat, p_lon: pin.lon });
-      setDraft(null);
+      // Outdated before the call: a pin can be stored even when the reply is lost.
       setOutdated(pins.data);
-      gyms.reload();
-      pins.reload();
+      try {
+        await rpc('admin_set_gym_location', { p_gym: id, p_lat: pin.lat, p_lon: pin.lon });
+        setDraft(null);
+      } finally {
+        gyms.reload();
+        pins.reload();
+      }
     }, 'Saved.');
   };
 

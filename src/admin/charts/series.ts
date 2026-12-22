@@ -14,7 +14,11 @@ export type Look = { color: string; texture: Texture; dash: string | undefined }
 /**
  * `default`: orange, indigo, amber, light indigo, burnt orange, always in that order. Amber and burnt
  * orange are close to orange for colour-blind readers, and the two indigos are close to each other, so the
- * third to fifth are also hatched. `error`: all crimson, told apart by hatching alone.
+ * third to fifth are also hatched.
+ *
+ * The amber is stepped down from --accent-amber, and series 4 and 5 are extra hues: the site's accents fail
+ * the dataviz palette check on the dark surface (amber is too light, and there are only three). Accepted in
+ * the Task 8 review; see the --series variables in admin.css. `error`: all crimson, told apart by hatching alone.
  */
 export function look(slot: number, tone: 'default' | 'error' = 'default'): Look {
   const texture = (['solid', 'solid', 'forward', 'back', 'dots'] as const)[slot] ?? 'solid';

@@ -19,7 +19,8 @@ function barPath(x: number, y: number, w: number, h: number, r: number): string 
  * Stacked bars, one per day. The first five keys have their own look, in the order given, and a sixth is
  * grey; from seven keys on, those after the fifth are drawn together as "Other". `tone="error"` draws them
  * in crimson, which has four looks: a fifth key is grey, and from six on those after the fourth are "Other".
- * The table always lists every key.
+ * The keys in "Other" are named under the legend, and the readout gives each one's value. The table always
+ * lists every key.
  */
 export function Bars({
   data,
@@ -52,6 +53,7 @@ export function Bars({
     const values = segments.map((s) => s.end - s.start);
     return folded ? [...values.slice(0, own), values.slice(own).reduce((a, b) => a + b, 0)] : values;
   });
+  const rest = folded ? keys.slice(own) : [];
   const looks = names.map((_, i) => look(i, tone));
   const totals = shown.map((values) => values.reduce((a, b) => a + b, 0));
 
@@ -121,21 +123,35 @@ export function Bars({
             </text>
           ))}
         </svg>
-        {active !== null && (
-          <Tooltip x={centre(active)} width={width}>
-            <div>{dayLabel(data[active]!.day)}</div>
-            {names.map((name, k) => (
-              <div key={k}>
-                <strong className="font-mono-code text-(--ink-primary)">{amount(shown[active]![k]!)}</strong> {name}
-              </div>
-            ))}
-            {names.length > 1 && (
-              <div>
-                <strong className="font-mono-code text-(--ink-primary)">{amount(totals[active]!)}</strong> total
-              </div>
-            )}
-          </Tooltip>
-        )}
+        <Tooltip x={active === null ? null : centre(active)} width={width}>
+          {active !== null && (
+            <>
+              <div>{dayLabel(data[active]!.day)}</div>
+              {names.map((name, k) => (
+                <div key={k}>
+                  <strong className="font-mono-code text-(--ink-primary)">{amount(shown[active]![k]!)}</strong> {name}
+                </div>
+              ))}
+              {/* What "Other" is made of that day, side by side so a dozen kinds stay short. */}
+              {rest.some((key) => num(rows[active]![key]) > 0) && (
+                <div className="flex flex-wrap gap-x-2 border-l border-(--border-medium) pl-2">
+                  {rest.map((key, k) =>
+                    num(rows[active]![key]) > 0 ? (
+                      <span key={k} className="min-w-0">
+                        <strong className="font-mono-code text-(--ink-primary)">{amount(num(rows[active]![key]))}</strong> {seriesName(key)}
+                      </span>
+                    ) : null,
+                  )}
+                </div>
+              )}
+              {names.length > 1 && (
+                <div>
+                  <strong className="font-mono-code text-(--ink-primary)">{amount(totals[active]!)}</strong> total
+                </div>
+              )}
+            </>
+          )}
+        </Tooltip>
       </div>
       {names.length > 1 && (
         <Legend
@@ -145,6 +161,7 @@ export function Bars({
           }))}
         />
       )}
+      {folded && <p className="mt-1 text-xs wrap-anywhere text-(--ink-muted)">Other: {rest.map(seriesName).join(', ')}</p>}
       <SrTable
         caption={title}
         head={['Day', ...keys.map(seriesName)]}

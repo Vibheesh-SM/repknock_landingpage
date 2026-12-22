@@ -1,6 +1,6 @@
 import { describe, expect, it, vi } from 'vitest';
 
-import { dayLabel, fillDays, niceMax, stack, ticks } from './scale';
+import { dayLabel, fillDays, niceMax, pivotDays, stack, ticks } from './scale';
 
 describe('niceMax', () => {
   it('rounds up to a clean axis top', () => {
@@ -73,5 +73,33 @@ describe('dayLabel', () => {
   it('writes the calendar day, and leaves anything else as it is', () => {
     expect(dayLabel('2026-12-05')).toMatch(/^5 Dec/);
     expect(dayLabel('soon')).toBe('soon');
+  });
+});
+
+describe('pivotDays', () => {
+  const rows = [
+    { day: '2026-03-01', kind: 'ban', n: 1 },
+    { day: '2026-02-27', kind: 'view_player', n: 4 },
+    { day: '2026-03-01', kind: 'view_player', n: 2 },
+    { day: '2026-03-01', kind: 'view_player', n: 3 },
+    { day: '2026-03-01', kind: '__proto__', n: 2 },
+  ];
+
+  it('makes one row per day, adds repeats, and orders the keys by total', () => {
+    const { rows: days, keys } = pivotDays(rows, (r) => r.kind);
+    expect(keys).toEqual(['view_player', '__proto__', 'ban']);
+    expect(days.map((d) => d.day)).toEqual(['2026-02-27', '2026-03-01']);
+    expect(Object.entries(days[1]!.values).sort()).toEqual([['__proto__', 2], ['ban', 1], ['view_player', 5]]);
+  });
+
+  it('gives rows that fillDays keeps whole', () => {
+    const { rows: days } = pivotDays(rows, (r) => r.kind);
+    const filled = fillDays(days, 3, '2026-03-01', () => ({ values: {} as Record<string, number> }));
+    expect(filled.map((d) => d.values.view_player ?? 0)).toEqual([4, 0, 5]);
+  });
+
+  it('gives nothing for no rows, and counts a bad n as 0', () => {
+    expect(pivotDays([], () => 'a')).toEqual({ rows: [], keys: [] });
+    expect(pivotDays([{ day: '2026-03-01', n: Number.NaN }], () => 'a').rows[0]!.values).toEqual({ a: 0 });
   });
 });

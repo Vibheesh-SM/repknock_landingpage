@@ -120,15 +120,17 @@ export function RepTimeline({
                 </svg>
                 {/* The readout hangs below the row, so it does not cover the ticks. */}
                 <div className="relative">
-                  {read?.r === r && (
-                    <Tooltip x={x(read.rep.tMs)} width={width}>
-                      <div>{row.name}</div>
-                      <div>
-                        <strong className="font-mono-code text-(--ink-primary)">{seconds(read.rep.tMs)}</strong> {state(read.rep)}
-                      </div>
-                      <div>received {received(read.rep.receivedAt)}</div>
-                    </Tooltip>
-                  )}
+                  <Tooltip x={read?.r === r ? x(read.rep.tMs) : null} width={width}>
+                    {read?.r === r && (
+                      <>
+                        <div>{row.name}</div>
+                        <div>
+                          <strong className="font-mono-code text-(--ink-primary)">{seconds(read.rep.tMs)}</strong> {state(read.rep)}
+                        </div>
+                        <div>received {received(read.rep.receivedAt)}</div>
+                      </>
+                    )}
+                  </Tooltip>
                 </div>
               </div>
             </div>

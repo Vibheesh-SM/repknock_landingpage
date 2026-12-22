@@ -1,13 +1,23 @@
 // @vitest-environment jsdom
 import { cleanup, fireEvent, render, screen } from '@testing-library/react';
-import { afterEach, describe, expect, it } from 'vitest';
+import { afterEach, describe, expect, it, vi } from 'vitest';
 
 import { Bars } from './Bars';
 import { Line } from './Line';
 import { RepTimeline } from './RepTimeline';
 import { Timeline } from './Timeline';
 
-afterEach(cleanup);
+afterEach(() => {
+  cleanup();
+  vi.restoreAllMocks();
+});
+
+/** The readouts that have something in them: the regions stay mounted while empty. */
+const readout = () =>
+  screen
+    .queryAllByRole('status')
+    .map((el) => el.textContent)
+    .join('');
 
 /** Nothing drawn may be a broken number or a negative size. */
 function expectDrawable(container: HTMLElement) {
@@ -47,9 +57,39 @@ describe('Bars', () => {
   });
 
   it('draws 90 days in a narrow space with keys it does not have', () => {
+    vi.spyOn(Element.prototype, 'clientWidth', 'get').mockReturnValue(375);
     const { container } = render(<Bars data={days(90)} keys={['quick', 'missing', 'null']} title="Duels" />);
     expectDrawable(container);
     expect(screen.getAllByText('unknown').length).toBeGreaterThan(0);
+    const right = [...container.querySelectorAll('figure > div > svg path')].map((p) => Number(/H([\d.]+)/.exec(p.getAttribute('d')!)![1]));
+    expect(right.length).toBeGreaterThan(0);
+    expect(Math.max(...right)).toBeLessThanOrEqual(375);
+  });
+
+  it.each(['default', 'error'] as const)('names what is in Other under the legend and in the readout (%s tone)', (tone) => {
+    const keys = ['a', 'b', 'c', 'd', 'e', 'f', 'g', 'h'];
+    const data = [{ day: '2026-12-01', values: { a: 1, f: 7, g: 0, h: 3 } as Record<string, number> }];
+    render(<Bars tone={tone} data={data} keys={keys} title="Actions" />);
+    const rest = tone === 'error' ? 'Other: e, f, g, h' : 'Other: f, g, h';
+    expect(screen.getByText(rest)).toBeTruthy();
+    const chart = screen.getByRole('group', { name: /Actions/ });
+    fireEvent.focus(chart);
+    expect(readout()).toContain('7 f');
+    expect(readout()).toContain('3 h');
+    // Nothing that day: left out of the readout.
+    expect(readout()).not.toContain('0 g');
+    fireEvent.blur(chart);
+    fireEvent.pointerDown(chart, { clientX: 40, pointerType: 'touch' });
+    expect(readout()).toContain('7 f');
+  });
+
+  it('has the readout region in place before there is anything to say', () => {
+    render(<Bars data={days(3)} keys={['quick']} title="Duels" />);
+    const region = screen.getByRole('status');
+    expect(region.textContent).toBe('');
+    fireEvent.focus(screen.getByRole('group', { name: /Duels/ }));
+    expect(screen.getByRole('status')).toBe(region);
+    expect(region.textContent).not.toBe('');
   });
 
   it('draws the keys after the fifth as Other, and keeps each in the table', () => {
@@ -69,9 +109,9 @@ describe('Bars', () => {
     fireEvent.pointerDown(chart, { clientX: 40, pointerType: 'touch' });
     fireEvent.pointerLeave(chart, { pointerType: 'touch' });
     fireEvent.focus(chart);
-    expect(screen.getByRole('status').textContent).toContain('1 quick');
+    expect(readout()).toContain('1 quick');
     fireEvent.pointerLeave(chart, { pointerType: 'mouse' });
-    expect(screen.queryByRole('status')).toBeNull();
+    expect(readout()).toBe('');
   });
 
   it('folds after four in the error tone, so no two series look the same', () => {
@@ -87,13 +127,13 @@ describe('Bars', () => {
     render(<Bars data={days(3, (i) => i + 1)} keys={['quick']} title="Duels" />);
     const chart = screen.getByRole('group', { name: /Duels/ });
     fireEvent.focus(chart);
-    expect(screen.getByRole('status').textContent).toContain('3 quick');
+    expect(readout()).toContain('3 quick');
     fireEvent.keyDown(chart, { key: 'ArrowLeft' });
-    expect(screen.getByRole('status').textContent).toContain('2 quick');
+    expect(readout()).toContain('2 quick');
     fireEvent.keyDown(chart, { key: 'Home' });
-    expect(screen.getByRole('status').textContent).toContain('1 quick');
+    expect(readout()).toContain('1 quick');
     fireEvent.blur(chart);
-    expect(screen.queryByRole('status')).toBeNull();
+    expect(readout()).toBe('');
   });
 });
 
@@ -116,6 +156,32 @@ describe('Line', () => {
     fireEvent.focus(screen.getByRole('group', { name: /Trophies/ }));
     expectDrawable(container);
     expect(container.querySelectorAll('tbody tr')).toHaveLength(points.length);
+  });
+});
+
+describe('Line axis and series', () => {
+  const labels = (container: HTMLElement) =>
+    [...container.querySelectorAll('figure > div > svg text[text-anchor="end"].tabular-nums')].map((t) => t.textContent);
+  const line = (ys: number[]) => [{ name: 'a', points: ys.map((y, x) => ({ x, y })) }];
+
+  it.each([
+    ['a range across zero', [-7, 10], ['-10', '-5', '0', '5', '10']],
+    ['small whole numbers', [0, 3], ['0', '1', '2', '3']],
+    ['one', [1], ['0', '1']],
+    ['only below zero', [-3, -1], ['-3', '-2', '-1', '0']],
+  ])('labels %s with multiples of one step', (_, ys, expected) => {
+    const { container } = render(<Line series={line(ys)} title="T" />);
+    expect(labels(container)).toEqual(expected);
+  });
+
+  it('draws five series and says which are not drawn, keeping their values', () => {
+    const series = ['a', 'b', 'c', 'd', 'e', 'f', 'g'].map((name, i) => ({ name, points: [{ x: 1, y: i + 1 }] }));
+    const { container } = render(<Line series={series} title="T" />);
+    expect(container.querySelectorAll('polyline')).toHaveLength(5);
+    expect(screen.getByText('Not drawn: f, g. Their values are in the readout and the table.')).toBeTruthy();
+    fireEvent.focus(screen.getByRole('group', { name: /T/ }));
+    expect(readout()).toContain('7 g');
+    expect([...container.querySelectorAll('th')].map((th) => th.textContent)).toContain('g');
   });
 });
 
@@ -183,8 +249,8 @@ describe('RepTimeline', () => {
     render(<RepTimeline {...times} reps={[rep('a', 1000), rep('a', 2000, false)]} players={players} />);
     const chart = screen.getByRole('group', { name: /Reps/ });
     fireEvent.focus(chart);
-    expect(screen.getByRole('status').textContent).toContain('2.0 s dropped');
+    expect(readout()).toContain('2.0 s dropped');
     fireEvent.keyDown(chart, { key: 'ArrowLeft' });
-    expect(screen.getByRole('status').textContent).toContain('1.0 s counted');
+    expect(readout()).toContain('1.0 s counted');
   });
 });

@@ -62,16 +62,22 @@ export function Legend({ items }: { items: { name: string; swatch: ReactNode }[]
   );
 }
 
-/** The readout over a chart, at `x` of `width` pixels. It slides left as `x` grows, so it stays inside. */
-export function Tooltip({ x, width, children }: { x: number; width: number; children: ReactNode }) {
-  const share = width > 0 ? Math.max(0, Math.min(x / width, 1)) * 100 : 0;
+/**
+ * The readout over a chart, at `x` of `width` pixels. It slides left as `x` grows, so it stays inside. The
+ * region stays in the page while empty (`x` null): a screen reader only announces changes to one that is
+ * already there.
+ */
+export function Tooltip({ x, width, children }: { x: number | null; width: number; children: ReactNode }) {
+  const share = x !== null && width > 0 ? Math.max(0, Math.min(x / width, 1)) * 100 : 0;
   return (
     <div
       role="status"
-      className="pointer-events-none absolute top-0 z-10 w-max max-w-[min(16rem,100%)] rounded-lg border border-(--border-medium) bg-(--bg-elevated) px-2 py-1 text-xs wrap-anywhere text-(--ink-secondary)"
+      className={`pointer-events-none absolute top-0 z-10 w-max max-w-[min(16rem,100%)] text-xs wrap-anywhere text-(--ink-secondary) ${
+        x === null ? '' : 'rounded-lg border border-(--border-medium) bg-(--bg-elevated) px-2 py-1'
+      }`}
       style={{ left: `${share}%`, transform: `translateX(-${share}%)` }}
     >
-      {children}
+      {x === null ? null : children}
     </div>
   );
 }

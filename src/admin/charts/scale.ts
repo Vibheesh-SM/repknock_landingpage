@@ -18,6 +18,18 @@ export function ticks(max: number, count = 4): number[] {
   return Array.from({ length: steps + 1 }, (_, i) => Number(((max * i) / steps).toPrecision(12)));
 }
 
+/**
+ * Axis values from at or below `min` to at or above `max`, all multiples of one nice step, so that zero is
+ * among them whenever the range reaches it. `whole` keeps the step at 1 or more, for counts.
+ */
+export function niceTicks(min: number, max: number, whole: boolean): number[] {
+  const nice = niceMax((max - min) / 4);
+  const step = whole ? Math.max(1, Math.ceil(nice)) : nice;
+  const first = Math.floor(min / step);
+  const last = Math.max(Math.ceil(max / step), first + 1);
+  return Array.from({ length: last - first + 1 }, (_, i) => Number(((first + i) * step).toPrecision(12)));
+}
+
 const DAY_MS = 86_400_000;
 const utc = (day: string) => (/^\d{4}-\d{2}-\d{2}$/.test(day) ? Date.parse(`${day}T00:00:00Z`) : Number.NaN);
 
@@ -33,6 +45,28 @@ export function fillDays<T>(rows: { day: string }[], days: number, today: string
     const day = new Date(end - (Math.floor(days) - 1 - i) * DAY_MS).toISOString().slice(0, 10);
     return (byDay.get(day) ?? { ...empty(), day }) as T & { day: string };
   });
+}
+
+/**
+ * Long rows (one per day and kind) as one row per day, which is what `fillDays` and `<Bars>` take. Repeats
+ * are added up. The days are oldest first; the keys are ordered by their total, largest first.
+ */
+export function pivotDays<T extends { day: string; n: number }>(
+  rows: T[],
+  keyOf: (row: T) => string,
+): { rows: { day: string; values: Record<string, number> }[]; keys: string[] } {
+  const days = new Map<string, Map<string, number>>();
+  const totals = new Map<string, number>();
+  for (const row of rows) {
+    const key = keyOf(row);
+    const day = days.get(row.day) ?? new Map<string, number>();
+    days.set(row.day, day.set(key, (day.get(key) ?? 0) + num(row.n)));
+    totals.set(key, (totals.get(key) ?? 0) + num(row.n));
+  }
+  return {
+    rows: [...days].sort(([a], [b]) => a.localeCompare(b)).map(([day, values]) => ({ day, values: Object.fromEntries(values) })),
+    keys: [...totals].sort(([a, m], [b, n]) => n - m || String(a).localeCompare(String(b))).map(([key]) => key),
+  };
 }
 
 export type Segment = { key: string; start: number; end: number };

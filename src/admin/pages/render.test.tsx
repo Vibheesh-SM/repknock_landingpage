@@ -848,6 +848,12 @@ describe('DuelPage', () => {
     expect(rows()).toHaveLength(2);
   });
 
+  it('says so when the answer has no duel in it', async () => {
+    answers.admin_duel = () => ({});
+    render(<DuelPage id={DUEL} />);
+    expect((await screen.findByRole('alert')).textContent).toBe('The server sent no duel.');
+  });
+
   it('copes with a payload that lacks the lists', async () => {
     answers.admin_duel = () => ({ duel: { id: DUEL, kind: 'friend', status: 'live' } });
     render(<DuelPage id={DUEL} />);

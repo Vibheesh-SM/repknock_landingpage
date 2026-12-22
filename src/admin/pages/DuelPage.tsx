@@ -96,7 +96,7 @@ function DuelView({ id, onClose }: { id: string; onClose?: () => void }) {
           Try again
         </button>
       )}
-      {data && <Detail data={data} />}
+      {data && (data.duel ? <Detail data={data} /> : <Problem>The server sent no duel.</Problem>)}
     </div>
   );
 }

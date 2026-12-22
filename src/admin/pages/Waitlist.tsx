@@ -157,8 +157,8 @@ export function Waitlist() {
         {user && (
           <div className="flex flex-wrap items-center gap-2">
             <Muted>
-              Signed in to Firebase as <span className="wrap-anywhere">{user.email ?? user.uid}</span>. The public site shares this sign-in in
-              this browser.
+              Signed in to Firebase as <span className="wrap-anywhere">{user.email ?? user.uid}</span>. This sign-in is the admin page's own,
+              apart from the public site's.
             </Muted>
             <button type="button" className={GHOST} disabled={session.busy} onClick={leave}>
               Disconnect

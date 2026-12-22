@@ -1,8 +1,10 @@
 /** A list loaded one page at a time. `<PagedList>` and `<Older>` (Paged.tsx) draw it. */
-import { useRef, useState } from 'react';
+import { useMemo, useRef, useState } from 'react';
 
 import { PAGE } from '../lib/paging';
 import { useLoad } from '../lib/useLoad';
+
+const NONE: never[] = [];
 
 /**
  * The first page, and more on request. A changed `deps` starts from the first page. `reload` keeps every
@@ -26,10 +28,16 @@ export function usePaged<T>(
   // One request at a time under one first page; a disabled button only shows after a render.
   const asking = useRef<T[] | null>(null);
   const current = older.of === first.data;
+  const more: T[][] = current && older.pages.length > 0 ? older.pages : NONE;
 
-  const pages = first.data ? [first.data, ...(current ? older.pages : [])] : [];
-  const all = pages.flat();
-  const rows = keyOf ? [...new Map(all.map((r) => [keyOf(r), r])).values()] : all;
+  // The same arrays until a page arrives, so that a memoised table of them is not drawn again for nothing.
+  // `keyOf` is left out of the dependencies: callers write it in place, and it only reads the row.
+  const { pages, all, rows } = useMemo(() => {
+    const pages = first.data ? [first.data, ...more] : [];
+    const all = pages.flat();
+    return { pages, all, rows: keyOf ? [...new Map(all.map((r) => [keyOf(r), r])).values()] : all };
+    // eslint-disable-next-line react-hooks/exhaustive-deps
+  }, [first.data, more]);
   const partial = (pages.at(-1)?.length ?? 0) >= size;
   const next = () => {
     const of = first.data;

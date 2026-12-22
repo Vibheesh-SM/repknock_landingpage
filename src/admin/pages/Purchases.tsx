@@ -1,4 +1,4 @@
-import { useState } from 'react';
+import { memo, useMemo, useState } from 'react';
 
 import { Bars } from '../charts/Bars';
 import { saveCsv } from '../lib/download';
@@ -28,6 +28,25 @@ type Grant = { at: string; id: string; player: string; name: string | null; item
 const COLUMNS = ['created_at', 'updated_at', 'short_code', 'email', 'product_id', 'order_id', 'state', 'expires_at'] as const;
 const LIMIT = 1000;
 
+/** Memoised: the list can hold thousands of rows, and the rest of the page changes around it. */
+const Transactions = memo(function Transactions({ rows }: { rows: Tx[] }) {
+  return (
+    <DataTable
+      rows={rows}
+      columns={[
+        ['When', (t) => <Mono>{fmtTime(t.created_at)}</Mono>],
+        ['Player', (t) => <Mono>{t.short_code}</Mono>],
+        ['Email', (t) => t.email ?? '—'],
+        ['Product', (t) => t.product_id],
+        ['Order', (t) => <Mono>{t.order_id ?? '—'}</Mono>],
+        ['State', (t) => <Pill tone={t.state === 'active' ? undefined : 'bad'}>{t.state}</Pill>],
+        ['Renews / ends', (t) => (t.expires_at ? <Mono>{fmtTime(t.expires_at)}</Mono> : '')],
+      ]}
+      empty="No purchases."
+    />
+  );
+});
+
 /** Every Play purchase the server verified, newest first (CSV for the accounts), and every grant. */
 export function Purchases() {
   const [product, setProduct] = useState('');
@@ -42,7 +61,7 @@ export function Purchases() {
   const series = useLoad(() => rpc<{ day: string; purchases: number }[]>('admin_series', { p_days: 30 }), []);
   const { busy, msg, run } = useAction();
 
-  const rows = tx.rows.filter((t) => !product || t.product_id === product);
+  const rows = useMemo(() => tx.rows.filter((t) => !product || t.product_id === product), [tx.rows, product]);
   const products = [...new Set(tx.rows.map((t) => t.product_id))].sort();
   const reload = () => {
     tx.reload();
@@ -98,19 +117,7 @@ export function Purchases() {
         <LoadState data={tx.data} error={tx.error} />
         {tx.data && (
           <>
-            <DataTable
-              rows={rows}
-              columns={[
-                ['When', (t) => <Mono>{fmtTime(t.created_at)}</Mono>],
-                ['Player', (t) => <Mono>{t.short_code}</Mono>],
-                ['Email', (t) => t.email ?? '—'],
-                ['Product', (t) => t.product_id],
-                ['Order', (t) => <Mono>{t.order_id ?? '—'}</Mono>],
-                ['State', (t) => <Pill tone={t.state === 'active' ? undefined : 'bad'}>{t.state}</Pill>],
-                ['Renews / ends', (t) => (t.expires_at ? <Mono>{fmtTime(t.expires_at)}</Mono> : '')],
-              ]}
-              empty="No purchases."
-            />
+            <Transactions rows={rows} />
             {tx.partial && (
               <Muted>
                 {product

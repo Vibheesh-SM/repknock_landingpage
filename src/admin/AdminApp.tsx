@@ -1,6 +1,7 @@
 import type { Session } from '@supabase/supabase-js';
 import { lazy, Suspense, useEffect, useState, type ComponentType, type ReactNode } from 'react';
 
+import { wasConnected } from './lib/waitlistFlag';
 import { BugReports } from './pages/BugReports';
 import { Config } from './pages/Config';
 import { Duels } from './pages/Duels';
@@ -33,7 +34,7 @@ export type Tab =
   | 'Logs'
   | 'Config';
 
-// The waitlist is in Firebase, which only its tab (and sign-out) loads.
+// The waitlist is in Firebase, which only its tab (and sign-out after connecting) loads.
 const Waitlist = lazy(() =>
   import('./pages/Waitlist').then(
     (m) => ({ default: m.Waitlist }),
@@ -81,8 +82,9 @@ function dropSignInReturnFromAddress() {
 function signOut() {
   // Local scope: signing out here must not sign the same account out of the phone app.
   void supabase.auth.signOut({ scope: 'local' });
-  // The waitlist's Firebase session ends too. Best effort: it must not hold up or fail this sign-out.
-  void import('./firebaseAdmin').then((m) => m.disconnect()).catch(() => {});
+  // A waitlist sign-in made in this browser ends too; without one, Firebase is not even downloaded.
+  // Best effort: it must not hold up or fail this sign-out.
+  if (wasConnected()) void import('./firebaseAdmin').then((m) => m.disconnect()).catch(() => {});
 }
 
 function Center({ children }: { children: ReactNode }) {

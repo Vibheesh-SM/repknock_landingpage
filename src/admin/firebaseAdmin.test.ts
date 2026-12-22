@@ -1,13 +1,28 @@
-import { getDocFromServer, getDocsFromServer } from 'firebase/firestore';
-import { signInWithPopup, signOut } from 'firebase/auth';
+import { getApps, initializeApp } from 'firebase/app';
+import { getAuth, signInWithPopup, signOut } from 'firebase/auth';
+import { getDocFromServer, getDocsFromServer, getFirestore } from 'firebase/firestore';
 import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest';
 
 import { getBaseEnrolledOffset } from '../lib/enrollment';
+import { getFirebaseApp, getFirebaseAuth, getFirebaseDb } from '../lib/firebase';
+import { firebaseConfig } from '../lib/firebaseConfig';
 import { checkAdmin, connectWaitlist, disconnect, enrolledOffset, waitlistPage, waitlistStats } from './firebaseAdmin';
+import { wasConnected } from './lib/waitlistFlag';
 
 const auth = vi.hoisted(() => ({ currentUser: null as { uid: string } | null }));
-vi.mock('../lib/firebase', () => ({ getFirebaseAuth: () => auth, getFirebaseDb: () => 'db' }));
+// The public site's own app, which the admin must leave alone. (enrollment.ts, below, imports it.)
+vi.mock('../lib/firebase', () => ({ getFirebaseApp: vi.fn(), getFirebaseAuth: vi.fn(), getFirebaseDb: vi.fn() }));
+const apps = vi.hoisted(() => [] as { name: string }[]);
+vi.mock('firebase/app', () => ({
+  getApps: vi.fn(() => apps),
+  initializeApp: vi.fn((_config: unknown, name: string) => {
+    const app = { name };
+    apps.push(app);
+    return app;
+  }),
+}));
 vi.mock('firebase/auth', () => ({
+  getAuth: vi.fn(() => auth),
   GoogleAuthProvider: class {
     params: object = {};
     setCustomParameters(params: object) {
@@ -20,6 +35,7 @@ vi.mock('firebase/auth', () => ({
 }));
 // A query is kept as the list of what was asked for.
 vi.mock('firebase/firestore', () => ({
+  getFirestore: vi.fn(() => 'db'),
   doc: (_db: unknown, ...path: string[]) => path.join('/'),
   collection: (_db: unknown, name: string) => name,
   query: (...parts: unknown[]) => parts,
@@ -35,12 +51,68 @@ const answerDoc = (data: object | null) => vi.mocked(getDocFromServer).mockResol
 const entry = (id: string, data: object) => ({ id, data: () => data });
 const answerList = (docs: object[]) => vi.mocked(getDocsFromServer).mockResolvedValue({ docs } as never);
 
+const stored = new Map<string, string>();
 beforeEach(() => {
   vi.clearAllMocks();
   auth.currentUser = null;
+  stored.clear();
+  vi.stubGlobal('localStorage', {
+    getItem: (k: string) => stored.get(k) ?? null,
+    setItem: (k: string, v: string) => void stored.set(k, v),
+    removeItem: (k: string) => void stored.delete(k),
+  });
 });
 afterEach(() => {
   vi.unstubAllEnvs();
+  vi.unstubAllGlobals();
+});
+
+describe('the admin Firebase app', () => {
+  it('is one app of its own, with the same project, and never the public site\'s', async () => {
+    answerDoc({});
+    answerList([]);
+    apps.length = 0;
+    apps.push({ name: '[DEFAULT]' });
+    await waitlistStats();
+    await waitlistPage();
+    await disconnect();
+    expect(initializeApp).toHaveBeenCalledTimes(1);
+    expect(initializeApp).toHaveBeenCalledWith(firebaseConfig, 'admin');
+    expect(getApps).toHaveBeenCalled();
+    for (const [app] of [...vi.mocked(getAuth).mock.calls, ...vi.mocked(getFirestore).mock.calls]) expect(app).toEqual({ name: 'admin' });
+    for (const theirs of [getFirebaseApp, getFirebaseAuth, getFirebaseDb]) expect(theirs).not.toHaveBeenCalled();
+  });
+});
+
+describe('the "has connected" flag', () => {
+  it('is set by a sign-in, admin or not, and cleared by Disconnect', async () => {
+    vi.mocked(signInWithPopup).mockResolvedValue({} as never);
+    expect(wasConnected()).toBe(false);
+    await connectWaitlist();
+    expect(wasConnected()).toBe(true);
+    await disconnect();
+    expect(wasConnected()).toBe(false);
+  });
+
+  it('is not set by a popup that failed, and stays when signing out failed', async () => {
+    vi.mocked(signInWithPopup).mockRejectedValueOnce(new Error('closed'));
+    await expect(connectWaitlist()).rejects.toThrow('closed');
+    expect(wasConnected()).toBe(false);
+    vi.mocked(signInWithPopup).mockResolvedValue({} as never);
+    await connectWaitlist();
+    vi.mocked(signOut).mockRejectedValueOnce(new Error('storage is full'));
+    await expect(disconnect()).rejects.toThrow();
+    expect(wasConnected()).toBe(true);
+  });
+
+  it('counts as connected when the storage cannot be read', () => {
+    vi.stubGlobal('localStorage', {
+      getItem: () => {
+        throw new Error('blocked');
+      },
+    });
+    expect(wasConnected()).toBe(true);
+  });
 });
 
 describe('waitlistStats', () => {

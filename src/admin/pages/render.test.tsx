@@ -43,6 +43,14 @@ afterEach(() => {
   vi.restoreAllMocks();
 });
 
+/**
+ * Does `what` and lets React finish everything it starts: the answers, the renders and the effects. For the
+ * tests over big tables: a `findBy` or `waitFor` there races its own 1 s limit on a busy machine, and reads
+ * the whole document again at every try.
+ */
+const settle = (what: () => unknown) => act(async () => void what());
+const press = (text: string) => settle(() => fireEvent.click(screen.getAllByText(text, { selector: 'button' })[0]!));
+
 const EVIL = '<img src=x onerror=alert(1)>';
 const ID = '00000000-0000-4000-8000-00000000000a';
 
@@ -397,15 +405,15 @@ describe.each([
       return firsts++ === 0 ? first() : new Promise((resolve) => (arrive = resolve));
     };
     answers[resolveFn] = () => null;
-    render(<Page />);
-    fireEvent.click(await screen.findByRole('button', { name: 'Older' }));
-    await screen.findByText('message 100');
-    fireEvent.click(screen.getAllByRole('button', { name: 'Resolve' })[0]!);
-    await vi.waitFor(() => expect(calls(fn)).toHaveLength(3));
+    await settle(() => render(<Page />));
+    await press('Older');
     expect(screen.getByText('message 100')).toBeTruthy();
-    await act(async () => arrive(first()));
+    await press('Resolve');
+    expect(calls(fn)).toHaveLength(3); // the reload is on its way
+    expect(screen.getByText('message 100')).toBeTruthy();
+    await settle(() => arrive(first()));
     expect(screen.queryByText('message 100')).toBeNull();
-    expect(screen.getByRole('button', { name: 'Older' })).toBeTruthy();
+    expect(screen.getByText('Older', { selector: 'button' })).toBeTruthy();
   });
 });
 
@@ -439,36 +447,54 @@ describe('Purchases', () => {
   it('pages the transactions by offset, drops a repeat, and puts every loaded row in the CSV', async () => {
     const many = (n: number) => ({ ...tx, created_at: at(n), order_id: `order-${n}` });
     answers.admin_transactions = (args) => (args.p_offset === 0 ? Array.from({ length: 1000 }, (_, i) => many(i)) : [many(999), many(1000)]);
-    render(<Purchases />);
-    expect(await screen.findByText(/CSV holds the 1000 rows loaded/)).toBeTruthy();
+    await settle(() => render(<Purchases />));
+    expect(screen.getByText(/CSV holds the 1000 rows loaded/)).toBeTruthy();
     // By text, not by role: a role query over a thousand rows takes seconds.
-    fireEvent.click(screen.getByText('Older', { selector: 'button' }));
-    await screen.findByText('order-1000');
+    await press('Older');
+    expect(screen.getByText('order-1000')).toBeTruthy();
     expect(screen.queryByText(/CSV holds/)).toBeNull();
     expect(calls('admin_transactions')).toEqual([{ p_limit: 1000, p_offset: 0 }, { p_limit: 1000, p_offset: 1000 }]);
-    fireEvent.click(screen.getByText('Download CSV'));
-    await vi.waitFor(() => expect(calls('admin_log_export')).toEqual([{ p_kind: 'transactions', p_rows: 1001 }]));
+    await press('Download CSV');
+    expect(calls('admin_log_export')).toEqual([{ p_kind: 'transactions', p_rows: 1001 }]);
   });
 
   it('shows a purchase once when its order id changed between two pages', async () => {
     const rows = Array.from({ length: 1000 }, (_, i) => ({ ...tx, created_at: at(i), order_id: `order-${i}` }));
     answers.admin_transactions = (args) => (args.p_offset === 0 ? rows : [{ ...rows[999]!, order_id: 'order-999..0' }]);
-    render(<Purchases />);
-    await screen.findByText(/CSV holds the 1000 rows loaded/);
-    fireEvent.click(screen.getByText('Older', { selector: 'button' }));
-    await screen.findByText('order-999..0');
+    await settle(() => render(<Purchases />));
+    await press('Older');
+    expect(screen.getByText('order-999..0')).toBeTruthy();
     expect(screen.queryByText('order-999')).toBeNull();
   });
 
   it('says what the CSV really holds when a product filter is on', async () => {
     answers.admin_transactions = () =>
       Array.from({ length: 1000 }, (_, i) => ({ ...tx, created_at: at(i), product_id: i < 3 ? 'coins' : 'pass' }));
-    render(<Purchases />);
-    await screen.findByText(/CSV holds the 1000 rows loaded/);
+    await settle(() => render(<Purchases />));
     fireEvent.change(screen.getByLabelText('Product'), { target: { value: 'coins' } });
     expect(screen.getByText('The CSV holds only the 3 coins rows among the 1000 loaded; load older ones to include theirs.')).toBeTruthy();
-    fireEvent.click(screen.getByText('Download CSV'));
-    await vi.waitFor(() => expect(calls('admin_log_export')).toEqual([{ p_kind: 'transactions', p_rows: 3 }]));
+    await press('Download CSV');
+    expect(calls('admin_log_export')).toEqual([{ p_kind: 'transactions', p_rows: 3 }]);
+  });
+
+  // Up to thousands of rows: redrawing them for every chart or button change is slow for the admin and the tests.
+  it('does not draw the transactions again when something else on the page changes', async () => {
+    let reads = 0;
+    answers.admin_transactions = () => [
+      {
+        ...tx,
+        get short_code() {
+          reads += 1;
+          return 'RA-TEST';
+        },
+      },
+    ];
+    await settle(() => render(<Purchases />));
+    expect(screen.getByText('RA-TEST')).toBeTruthy();
+    const drawn = reads;
+    await settle(() => fireEvent.click(screen.getByLabelText('Include bots')));
+    expect(calls('admin_grants')).toHaveLength(2);
+    expect(reads).toBe(drawn);
   });
 
   it('logs a CSV download', async () => {
@@ -747,11 +773,12 @@ describe('Gym drafts and reloads', () => {
     answers.admin_gyms = () => [GYM];
     answers.admin_save_gym = () => 'g1';
     answers.admin_set_gym_location = () => Promise.reject(new Error('reply lost'));
-    render(<GymsEvents />);
-    await vi.waitFor(() => expect(editButton().disabled).toBe(false));
+    await settle(() => render(<GymsEvents />));
+    expect(editButton().disabled).toBe(false);
     fireEvent.click(editButton());
-    fireEvent.click(button('Save'));
-    expect((await screen.findByRole('alert')).textContent).toBe('reply lost');
+    // Everything settled before the calls are counted: the reload asks from an effect, after the message is drawn.
+    await settle(() => fireEvent.click(button('Save')));
+    expect(screen.getByRole('alert').textContent).toBe('reply lost');
     expect(editButton().disabled).toBe(true);
     expect(button('Save').disabled).toBe(true);
     expect(calls('admin_gym_locations')).toHaveLength(2);

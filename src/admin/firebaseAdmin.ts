@@ -2,13 +2,18 @@
  * The waitlist lives in the landing page's Firebase project. Only the Waitlist tab and sign-out import
  * this, both on demand, so the other tabs load no Firebase. Who may read the list is decided by
  * firestore.rules: an `admins/<uid>` document.
+ *
+ * The admin has a Firebase app of its own, named 'admin': its Google sign-in is stored apart from the
+ * public site's, so neither ends or changes the other, and it starts no Analytics.
  */
-import { GoogleAuthProvider, onAuthStateChanged, signInWithPopup, signOut, type Auth } from 'firebase/auth';
+import { getApps, initializeApp, type FirebaseApp } from 'firebase/app';
+import { getAuth, GoogleAuthProvider, onAuthStateChanged, signInWithPopup, signOut, type Auth } from 'firebase/auth';
 import {
   collection,
   doc,
   getDocFromServer,
   getDocsFromServer,
+  getFirestore,
   limit,
   orderBy,
   query,
@@ -17,8 +22,9 @@ import {
   type QueryDocumentSnapshot,
 } from 'firebase/firestore';
 
-import { getFirebaseAuth, getFirebaseDb } from '../lib/firebase';
+import { firebaseConfig } from '../lib/firebaseConfig';
 import { PAGE } from './lib/paging';
+import { rememberConnected } from './lib/waitlistFlag';
 
 export type WaitlistStats = { total: number; android: number; ios: number; shown: number };
 export type WaitlistEntry = {
@@ -31,9 +37,10 @@ export type WaitlistEntry = {
 };
 export type FirebaseUser = { uid: string; email: string | null } | null;
 
-// Both are null only without a configuration, and lib/firebase.ts always has one.
-const auth = (): Auth => getFirebaseAuth()!;
-const db = (): Firestore => getFirebaseDb()!;
+const APP = 'admin';
+const app = (): FirebaseApp => getApps().find((a) => a.name === APP) ?? initializeApp(firebaseConfig, APP);
+const auth = (): Auth => getAuth(app());
+const db = (): Firestore => getFirestore(app());
 
 const count = (v: unknown) => (typeof v === 'number' ? v : 0);
 const text = (v: unknown) => (typeof v === 'string' ? v : '');
@@ -68,12 +75,14 @@ export async function connectWaitlist(): Promise<'ok' | 'not_admin'> {
   const provider = new GoogleAuthProvider();
   provider.setCustomParameters({ prompt: 'select_account' });
   await signInWithPopup(auth(), provider);
+  rememberConnected(true);
   return checkAdmin();
 }
 
-/** Signs out of Firebase only. The landing page on this origin shares that session, so it ends there too. */
+/** Ends the admin's Firebase session. The public site's own sign-in stays as it is. */
 export async function disconnect(): Promise<void> {
   await signOut(auth());
+  rememberConnected(false);
 }
 
 function toEntry(snap: QueryDocumentSnapshot): WaitlistEntry {

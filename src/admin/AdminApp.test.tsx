@@ -117,13 +117,28 @@ describe('AdminApp gate', () => {
     expect(screen.getByRole('button', { name: 'Try again' })).toBeTruthy();
   });
 
-  it('ends the Firebase session too on sign-out, and signs out even when that fails', async () => {
-    firebase.disconnect.mockReset().mockRejectedValue(new Error('unreachable'));
+  const signOutOfAdmin = async () => {
     serve(() => json({ super: true }));
     await openAt('/admin/');
     fireEvent.click(await screen.findByRole('button', { name: 'Sign out' }));
     await screen.findByRole('button', { name: 'Sign in with Google' });
+  };
+
+  it.each([
+    ['fails', () => Promise.reject(new Error('unreachable'))],
+    ['never answers', () => new Promise<void>(() => {})],
+  ])('ends a connected waitlist session on sign-out, and signs out even when that %s', async (_, answer) => {
+    localStorage.setItem('repknock-admin-waitlist', '1');
+    firebase.disconnect.mockReset().mockImplementation(answer);
+    await signOutOfAdmin();
     await vi.waitFor(() => expect(firebase.disconnect).toHaveBeenCalledTimes(1));
+  });
+
+  it('leaves Firebase alone on sign-out when the waitlist was never connected here', async () => {
+    firebase.disconnect.mockReset().mockResolvedValue(undefined);
+    await signOutOfAdmin();
+    await act(() => new Promise((done) => setTimeout(done, 50)));
+    expect(firebase.disconnect).not.toHaveBeenCalled();
   });
 
   it('returns to sign-in on a 401, without the "Sign-in failed" prefix', async () => {

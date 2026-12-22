@@ -205,8 +205,10 @@ describe('PlayerPage', () => {
     fireEvent.change(await screen.findByLabelText(/^Dumbbells/), { target: { value: '50' } });
     fireEvent.change(screen.getByLabelText('Reason'), { target: { value: 'prize' } });
     const grant = screen.getByRole('button', { name: 'Grant' });
-    fireEvent.click(grant);
-    fireEvent.click(grant);
+    act(() => {
+      grant.click();
+      grant.click();
+    });
     expect(await screen.findByText(/^Granted/)).toBeTruthy();
     expect(calls('admin_grant')).toEqual([{ p_player: ID, p_coins: 50, p_item: null, p_reason: 'prize' }]);
     expect((screen.getByLabelText(/^Dumbbells/) as HTMLInputElement).value).toBe('');

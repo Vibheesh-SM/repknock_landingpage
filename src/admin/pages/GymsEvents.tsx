@@ -78,7 +78,7 @@ function Gyms({ gyms }: { gyms: { data: Gym[] | null; error: string | null; relo
   return (
     <>
       <Card title="Partner gyms">
-        <button type="button" className={PRIMARY} onClick={() => setDraft({ ...NEW_GYM })}>
+        <button type="button" className={PRIMARY} disabled={busy} onClick={() => setDraft({ ...NEW_GYM })}>
           New gym
         </button>
         <ActionMessage msg={msg} />
@@ -123,7 +123,7 @@ function Gyms({ gyms }: { gyms: { data: Gym[] | null; error: string | null; relo
               <button type="button" className={PRIMARY} onClick={save} disabled={busy || draft.name.trim().length < 2 || pins.data === null}>
                 Save
               </button>
-              <button type="button" className={GHOST} onClick={() => setDraft(null)}>
+              <button type="button" className={GHOST} disabled={busy} onClick={() => setDraft(null)}>
                 Cancel
               </button>
             </div>
@@ -131,6 +131,18 @@ function Gyms({ gyms }: { gyms: { data: Gym[] | null; error: string | null; relo
         )}
         <LoadState data={gyms.data} error={gyms.error} />
         <LoadState data={pins.data} error={pins.error} />
+        {pins.error && (
+          <button
+            type="button"
+            className={GHOST}
+            onClick={() => {
+              gyms.reload();
+              pins.reload();
+            }}
+          >
+            Try again
+          </button>
+        )}
         {gyms.data && (
           <DataTable
             rows={gyms.data}
@@ -159,7 +171,7 @@ function Gyms({ gyms }: { gyms: { data: Gym[] | null; error: string | null; relo
                 '',
                 (g) => (
                   <span className="flex gap-2">
-                    <button type="button" className={GHOST} disabled={pins.data === null} onClick={() => edit(g)}>
+                    <button type="button" className={GHOST} disabled={busy || pins.data === null} onClick={() => edit(g)}>
                       Edit
                     </button>
                     <button type="button" className={GHOST} onClick={() => setMembers(members === g.id ? null : g.id)}>
@@ -307,7 +319,7 @@ function Events({ gyms }: { gyms: Gym[] }) {
           Players join in the app (Home → Events). Each ranked duel won while the event runs is a point, at most 3 against the same rival. Places are frozen
           and prizes paid automatically 15 minutes after the end. Prizes are dumbbells or Shop items only, never money.
         </Muted>
-        <button type="button" className={PRIMARY} onClick={() => setDraft(newEvent())}>
+        <button type="button" className={PRIMARY} disabled={busy} onClick={() => setDraft(newEvent())}>
           New event
         </button>
         <ActionMessage msg={msg} />
@@ -369,7 +381,7 @@ function Events({ gyms }: { gyms: Gym[] }) {
               <button type="button" className={PRIMARY} onClick={save} disabled={busy || draft.title.trim().length < 3}>
                 Save
               </button>
-              <button type="button" className={GHOST} onClick={() => setDraft(null)}>
+              <button type="button" className={GHOST} disabled={busy} onClick={() => setDraft(null)}>
                 Cancel
               </button>
             </div>
@@ -408,7 +420,7 @@ function Events({ gyms }: { gyms: Gym[] }) {
                   return (
                     <span className="flex gap-2">
                       {status === 'upcoming' && (
-                        <button type="button" className={GHOST} onClick={() => edit(t)}>
+                        <button type="button" className={GHOST} disabled={busy} onClick={() => edit(t)}>
                           Edit
                         </button>
                       )}
@@ -440,10 +452,13 @@ function Events({ gyms }: { gyms: Gym[] }) {
   );
 }
 
-type Standing = { position: number; name: string; short_code: string; wins: number };
+type Standing = { position: number | null; name: string; short_code: string; wins: number };
+
+/** The most rows tournament_board sends. */
+const STANDINGS = 200;
 
 function Standings({ id }: { id: string }) {
-  const { data, error } = useLoad(() => rpc<Standing[]>('tournament_board', { p_id: id, p_limit: 200 }), [id]);
+  const { data, error } = useLoad(() => rpc<Standing[]>('tournament_board', { p_id: id, p_limit: STANDINGS }), [id]);
   return (
     <Card title="Standings">
       <LoadState data={data} error={error} />
@@ -451,7 +466,7 @@ function Standings({ id }: { id: string }) {
         <DataTable
           rows={data}
           columns={[
-            ['Place', (r) => `#${r.position}`],
+            ['Place', (r) => (r.position === null ? '—' : `#${r.position}`)],
             ['Name', (r) => r.name],
             ['Code', (r) => <Mono>{r.short_code}</Mono>],
             ['Points', (r) => r.wins],
@@ -459,6 +474,7 @@ function Standings({ id }: { id: string }) {
           empty="No one has joined yet."
         />
       )}
+      {(data?.length ?? 0) >= STANDINGS && <Muted>Only the first {STANDINGS} are listed.</Muted>}
     </Card>
   );
 }

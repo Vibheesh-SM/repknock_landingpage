@@ -6,7 +6,7 @@ import { rpc } from '../supabase';
 import { BugReports } from './BugReports';
 import { GymsEvents } from './GymsEvents';
 import { Overview } from './Overview';
-import { PlayerPage } from './PlayerPage';
+import { PlayerPage, PlayerTimeline } from './PlayerPage';
 import { Players } from './Players';
 import { Purchases } from './Purchases';
 import { Reports } from './Reports';
@@ -344,5 +344,151 @@ describe('GymsEvents', () => {
     fireEvent.click(screen.getByRole('button', { name: 'Save' }));
     await vi.waitFor(() => expect(calls('admin_save_gym')).toHaveLength(2));
     expect(calls('admin_save_gym')[1]).toMatchObject({ p_id: 'new-gym', p_name: 'Iron Temple' });
+  });
+});
+
+describe('PlayerTimeline', () => {
+  const rows = (who: string, n: number) =>
+    Array.from({ length: n }, (_, i) => ({ at: '2026-12-20T10:00:00+00:00', kind: 'duel', summary: `${who} ${i}`, ref: null, id: `duel:${who}${i}` }));
+
+  it('drops the first player entirely when the player changes, a pending "Older" page included', async () => {
+    let arrive: (v: unknown) => void = () => {};
+    answers.admin_player_timeline = (args) => {
+      if (args.p_player === 'b') return rows('second', 1);
+      return args.p_before_at === null ? rows('first', 100) : new Promise((resolve) => (arrive = resolve));
+    };
+    const view = render(<PlayerTimeline player="a" />);
+    fireEvent.click(await screen.findByRole('button', { name: 'Older' }));
+    view.rerender(<PlayerTimeline player="b" />);
+    expect(await screen.findByText('second 0')).toBeTruthy();
+    await act(async () => arrive(rows('late', 1)));
+    expect(screen.queryByText(/^(first|late) /)).toBeNull();
+  });
+
+  it('does not keep loaded older pages for the next player', async () => {
+    answers.admin_player_timeline = (args) => {
+      if (args.p_player === 'b') return rows('second', 1);
+      return args.p_before_at === null ? rows('first', 100) : rows('older', 1);
+    };
+    const view = render(<PlayerTimeline player="a" />);
+    fireEvent.click(await screen.findByRole('button', { name: 'Older' }));
+    await screen.findByText('older 0');
+    view.rerender(<PlayerTimeline player="b" />);
+    await screen.findByText('second 0');
+    expect(screen.queryByText(/^(first|older) /)).toBeNull();
+  });
+});
+
+describe('Grant amounts', () => {
+  it.each(['5-5', '-', '--3'])('sends nothing for "%s" and says why', async (typed) => {
+    answers.admin_player = () => EMPTY_PLAYER;
+    render(<PlayerPage id={ID} />);
+    fireEvent.change(await screen.findByLabelText(/^Dumbbells/), { target: { value: typed } });
+    fireEvent.change(screen.getByLabelText('Reason'), { target: { value: 'prize' } });
+    fireEvent.click(screen.getByRole('button', { name: 'Grant' }));
+    expect((await screen.findByRole('alert')).textContent).toBe('Dumbbells must be a whole number, such as 50 or -50.');
+    expect(calls('admin_grant')).toEqual([]);
+    expect((screen.getByLabelText(/^Dumbbells/) as HTMLInputElement).value).toBe(typed);
+  });
+
+  it('sends a negative amount', async () => {
+    answers.admin_player = () => EMPTY_PLAYER;
+    render(<PlayerPage id={ID} />);
+    fireEvent.change(await screen.findByLabelText(/^Dumbbells/), { target: { value: '-50' } });
+    fireEvent.change(screen.getByLabelText('Reason'), { target: { value: 'mistake' } });
+    fireEvent.click(screen.getByRole('button', { name: 'Grant' }));
+    await screen.findByText(/^Granted/);
+    expect(calls('admin_grant')).toEqual([{ p_player: ID, p_coins: -50, p_item: null, p_reason: 'mistake' }]);
+  });
+});
+
+const button = (name: string) => screen.getByRole('button', { name }) as HTMLButtonElement;
+const GYM = { id: 'g1', name: 'Old Gym', address: '', city: '', state_code: 'MH', district_code: null, active: true, owners: [], members: 0 };
+const EVENT = { id: 't1', gym_id: null, gym_name: null, title: 'Later', description: '', starts_at: '2099-01-01T00:00:00Z', ends_at: '2099-01-02T00:00:00Z', max_players: null, prizes: [], status: 'open', entries: 0, kind: 'event', round_hours: null };
+
+describe('A save in flight', () => {
+  it('cannot be swapped for, or lose, another gym draft', async () => {
+    answers.admin_gyms = () => [GYM];
+    answers.admin_save_gym = () => new Promise(() => {});
+    render(<GymsEvents />);
+    fireEvent.click(await screen.findByRole('button', { name: 'New gym' }));
+    fireEvent.change(screen.getByLabelText('Name'), { target: { value: 'Iron Temple' } });
+    await vi.waitFor(() => expect(button('Save').disabled).toBe(false));
+    fireEvent.click(button('Save'));
+    for (const name of ['New gym', 'Edit', 'Cancel']) expect(button(name).disabled, name).toBe(true);
+  });
+
+  it('cannot be swapped for, or lose, another event draft', async () => {
+    answers.admin_tournaments = () => [EVENT];
+    answers.admin_save_tournament = () => new Promise(() => {});
+    render(<GymsEvents />);
+    await screen.findByRole('button', { name: 'Edit' });
+    fireEvent.click(button('New event'));
+    fireEvent.change(screen.getByLabelText('Title'), { target: { value: 'Push-up week' } });
+    fireEvent.click(button('Save'));
+    for (const name of ['New event', 'Edit', 'Cancel']) expect(button(name).disabled, name).toBe(true);
+  });
+});
+
+/** The first answer is `rows`; the reload after it never arrives. */
+function once(rows: unknown) {
+  let n = 0;
+  return () => (n++ === 0 ? rows : new Promise(() => {}));
+}
+
+describe('After a change succeeded, until the reload arrives', () => {
+  it('cannot unban again', async () => {
+    answers.admin_player = once({ ...EMPTY_PLAYER, banned: '2026-12-20T00:00:00Z', banReason: 'video' });
+    render(<PlayerPage id={ID} />);
+    fireEvent.click(await screen.findByRole('button', { name: 'Unban' }));
+    await screen.findByText('Unbanned.');
+    expect(button('Unban').disabled).toBe(true);
+  });
+
+  it.each([
+    ['report', Reports, 'admin_reports'],
+    ['bug report', BugReports, 'admin_bug_reports'],
+  ])('cannot resolve a %s again', async (_, Page, fn) => {
+    answers[fn] = once([{ id: 7, created_at: '2026-12-22T00:00:00Z', kind: 'bug', message: 'm', reason: 'name', context: null, resolved_at: null }]);
+    render(<Page />);
+    fireEvent.click(await screen.findByRole('button', { name: 'Resolve' }));
+    await vi.waitFor(() => expect(calls(fn)).toHaveLength(2));
+    await act(async () => {});
+    expect(button('Resolve').disabled).toBe(true);
+  });
+});
+
+describe('Limits and failures', () => {
+  it('says standings are cut at 200, and shows a dash for no place', async () => {
+    answers.admin_tournaments = () => [EVENT];
+    answers.tournament_board = () => Array.from({ length: 200 }, (_, i) => ({ position: i === 0 ? null : i, name: 'n', short_code: `c${i}`, wins: 0 }));
+    render(<GymsEvents />);
+    fireEvent.click(await screen.findByRole('button', { name: 'Standings' }));
+    expect(await screen.findByText('Only the first 200 are listed.')).toBeTruthy();
+    expect(document.body.textContent).not.toContain('#null');
+  });
+
+  it('offers to try again when the gym pins did not load', async () => {
+    let fail = true;
+    answers.admin_gym_locations = () => (fail ? Promise.reject(new Error('pins failed')) : []);
+    answers.admin_gyms = () => [GYM];
+    render(<GymsEvents />);
+    const retry = await screen.findByRole('button', { name: 'Try again' });
+    fail = false;
+    fireEvent.click(retry);
+    await vi.waitFor(() => expect(button('Edit').disabled).toBe(false));
+    expect(calls('admin_gyms')).toHaveLength(2);
+    expect(screen.queryByRole('button', { name: 'Try again' })).toBeNull();
+  });
+
+  it.each([
+    [300, true],
+    [299, false],
+  ])('with %i reports, says whether the chart may undercount: %s', async (n, said) => {
+    const report = (i: number) => ({ id: i, created_at: new Date().toISOString(), reason: 'name', resolved_at: null });
+    answers.admin_reports = () => Array.from({ length: n }, (_, i) => report(i));
+    render(<Reports />);
+    await screen.findByRole('group', { name: /reports per day/i });
+    expect(screen.queryByText(/may undercount earlier days/) !== null).toBe(said);
   });
 });

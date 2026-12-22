@@ -34,12 +34,15 @@ export function BugReports() {
   const { data, error, reload } = useLoad(() => rpc<BugReport[]>('admin_bug_reports', { p_open_only: !all, p_limit: LIMIT }), [all]);
   const [open, setOpen] = useState<number | null>(null);
   const { busy, msg, run } = useAction();
+  // Rows resolved here; the reload brings new row objects.
+  const [sent, setSent] = useState<ReadonlySet<BugReport>>(new Set());
 
   const resolve = (r: BugReport) => {
     const note = window.prompt(`Resolve bug report #${r.id}. What was done? (optional, e.g. "fixed in 0.2.1")`, '');
     if (note === null) return;
     void run(async () => {
       await rpc('admin_resolve_bug_report', { p_id: r.id, p_note: note });
+      setSent((s) => new Set(s).add(r));
       reload();
     });
   };
@@ -124,7 +127,7 @@ export function BugReports() {
                       {r.resolution ? `: ${r.resolution}` : ''}
                     </Long>
                   ) : (
-                    <button type="button" className={GHOST} disabled={busy} onClick={() => resolve(r)}>
+                    <button type="button" className={GHOST} disabled={busy || sent.has(r)} onClick={() => resolve(r)}>
                       Resolve
                     </button>
                   ),

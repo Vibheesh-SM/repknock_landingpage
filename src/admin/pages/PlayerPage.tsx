@@ -361,6 +361,8 @@ function Moderation({ player: p, onDone }: { player: Player; onDone: () => void 
   const [item, setItem] = useState('');
   const [note, setNote] = useState('');
   const { busy, msg, run } = useAction();
+  // The player as it was when unban succeeded: until the reload replaces it, the button stays off.
+  const [unbanned, setUnbanned] = useState<Player | null>(null);
 
   const ban = () => {
     if (!confirm(`Ban ${p.name || p.shortCode}? They will not be able to duel or join events.`)) return;
@@ -373,10 +375,13 @@ function Moderation({ player: p, onDone }: { player: Player; onDone: () => void 
   const unban = () =>
     void run(async () => {
       await rpc('admin_unban', { p_player: p.id });
+      setUnbanned(p);
       onDone();
     }, 'Unbanned.');
   const grant = () =>
     void run(async () => {
+      // "5-5" would be sent as null, which the server takes as 0.
+      if (coins && !/^-?\d+$/.test(coins)) throw new Error('Dumbbells must be a whole number, such as 50 or -50.');
       await rpc('admin_grant', { p_player: p.id, p_coins: coins ? Number(coins) : 0, p_item: item || null, p_reason: note });
       // Emptied only on success, so a late second click has nothing to send.
       setCoins('');
@@ -389,7 +394,7 @@ function Moderation({ player: p, onDone }: { player: Player; onDone: () => void 
     <Card title="Ban and grant">
       <div className="flex flex-wrap items-end gap-2">
         {p.banned ? (
-          <button type="button" className={PRIMARY} disabled={busy} onClick={unban}>
+          <button type="button" className={PRIMARY} disabled={busy || unbanned === p} onClick={unban}>
             Unban
           </button>
         ) : (
@@ -449,6 +454,11 @@ const GROUP: Record<string, string> = {
 
 /** Everything one player did, newest first, with the events per day above it. */
 export function PlayerTimeline({ player }: { player: string }) {
+  // Keyed, so older pages, loaded or still on their way, never show under another player.
+  return <TimelineView key={player} player={player} />;
+}
+
+function TimelineView({ player }: { player: string }) {
   const page = (before: Event | null) =>
     rpc<Event[]>('admin_player_timeline', {
       p_player: player,

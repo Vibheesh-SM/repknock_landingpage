@@ -5,6 +5,8 @@
 
 /** How many series get a colour of their own; the rest are grey. */
 export const SLOTS = 5;
+/** The same for the crimson tone, which has only its textures to tell series apart. */
+export const ERROR_SLOTS = 4;
 
 export type Texture = 'solid' | 'forward' | 'back' | 'dots';
 export type Look = { color: string; texture: Texture; dash: string | undefined };

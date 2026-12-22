@@ -3,7 +3,7 @@ import { useId, type PointerEvent } from 'react';
 import { useActive, useWidth } from './hooks';
 import { Figure, Hatching, Legend, NoData, SrTable, Tooltip } from './parts';
 import { amount, axisNumber, clamp, dayLabel, niceMax, num, stack, ticks } from './scale';
-import { fillOf, look, seriesName, SLOTS } from './series';
+import { ERROR_SLOTS, fillOf, look, seriesName, SLOTS } from './series';
 
 const HEIGHT = 200;
 const TOP = 8;
@@ -16,8 +16,10 @@ function barPath(x: number, y: number, w: number, h: number, r: number): string 
 }
 
 /**
- * Stacked bars, one per day. The first five keys have their own look, in the order given; any others are
- * drawn together as "Other" and listed one by one in the table. `tone="error"` draws them all in crimson.
+ * Stacked bars, one per day. The first five keys have their own look, in the order given, and a sixth is
+ * grey; from seven keys on, those after the fifth are drawn together as "Other". `tone="error"` draws them
+ * in crimson, which has four looks: a fifth key is grey, and from six on those after the fourth are "Other".
+ * The table always lists every key.
  */
 export function Bars({
   data,
@@ -42,12 +44,13 @@ export function Bars({
   }
 
   const rows = data.map((d) => d.values ?? {});
-  // A sixth key keeps its name (in grey); from seven on, the sixth place is "Other".
-  const folded = keys.length > SLOTS + 1;
-  const names = folded ? [...keys.slice(0, SLOTS).map(seriesName), 'Other'] : keys.map(seriesName);
+  // One key more than there are looks keeps its name, in grey; past that the grey place is "Other".
+  const own = tone === 'error' ? ERROR_SLOTS : SLOTS;
+  const folded = keys.length > own + 1;
+  const names = folded ? [...keys.slice(0, own).map(seriesName), 'Other'] : keys.map(seriesName);
   const shown = stack(rows, keys).map((segments) => {
     const values = segments.map((s) => s.end - s.start);
-    return folded ? [...values.slice(0, SLOTS), values.slice(SLOTS).reduce((a, b) => a + b, 0)] : values;
+    return folded ? [...values.slice(0, own), values.slice(own).reduce((a, b) => a + b, 0)] : values;
   });
   const looks = names.map((_, i) => look(i, tone));
   const totals = shown.map((values) => values.reduce((a, b) => a + b, 0));

@@ -62,6 +62,27 @@ describe('Bars', () => {
     expectDrawable(container);
   });
 
+  it('keeps the tapped day after the finger lifts', () => {
+    render(<Bars data={days(3, (i) => i + 1)} keys={['quick']} title="Duels" />);
+    const chart = screen.getByRole('group', { name: /Duels/ });
+    // A touch leaves the element on lift, and takes focus only after that.
+    fireEvent.pointerDown(chart, { clientX: 40, pointerType: 'touch' });
+    fireEvent.pointerLeave(chart, { pointerType: 'touch' });
+    fireEvent.focus(chart);
+    expect(screen.getByRole('status').textContent).toContain('1 quick');
+    fireEvent.pointerLeave(chart, { pointerType: 'mouse' });
+    expect(screen.queryByRole('status')).toBeNull();
+  });
+
+  it('folds after four in the error tone, so no two series look the same', () => {
+    const keys = ['a', 'b', 'c', 'd', 'e', 'f'];
+    const data = [{ day: '2026-12-01', values: Object.fromEntries(keys.map((k) => [k, 1])) }];
+    const { container } = render(<Bars tone="error" data={data} keys={keys} title="Errors" />);
+    expect([...container.querySelectorAll('li')].map((li) => li.textContent)).toEqual(['a', 'b', 'c', 'd', 'Other']);
+    const fills = [...container.querySelectorAll('li rect')].map((r) => r.getAttribute('style'));
+    expect(new Set(fills).size).toBe(fills.length);
+  });
+
   it('reads a day out on focus, and moves with the arrow keys', () => {
     render(<Bars data={days(3, (i) => i + 1)} keys={['quick']} title="Duels" />);
     const chart = screen.getByRole('group', { name: /Duels/ });

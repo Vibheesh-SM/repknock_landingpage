@@ -1,4 +1,4 @@
-import { useCallback, useRef, useState, type KeyboardEvent } from 'react';
+import { useCallback, useRef, useState, type KeyboardEvent, type PointerEvent } from 'react';
 
 /** The width of the element given this ref, so a chart is drawn in real pixels and its text stays readable. */
 export function useWidth(fallback = 600) {
@@ -34,7 +34,10 @@ export function useActive(count: number) {
       tabIndex: 0,
       onFocus: () => setAt((old) => old ?? count - 1),
       onBlur: () => setAt(null),
-      onPointerLeave: () => setAt(null),
+      // Only a mouse moving away clears it: a finger "leaves" as it lifts, and the tapped mark must stay.
+      onPointerLeave: (e: PointerEvent) => {
+        if (e.pointerType === 'mouse') setAt(null);
+      },
       onKeyDown: (e: KeyboardEvent) => {
         const from = active ?? count - 1;
         const to = { ArrowLeft: from - 1, ArrowRight: from + 1, Home: 0, End: count - 1 }[e.key];

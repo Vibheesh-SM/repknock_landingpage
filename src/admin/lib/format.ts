@@ -52,22 +52,35 @@ export function challengeCodeFromPath(path: string): string | null {
   return CODE.test(code) ? code : null;
 }
 
+/** Every time on the page is India time, wherever the browser is. */
 export function fmtTime(v: unknown): string {
   if (typeof v !== 'string' && typeof v !== 'number') return '—';
   const d = new Date(v);
-  return Number.isNaN(d.getTime()) ? '—' : d.toLocaleString('en-IN', { dateStyle: 'medium', timeStyle: 'short' });
+  return Number.isNaN(d.getTime()) ? '—' : d.toLocaleString('en-IN', { timeZone: 'Asia/Kolkata', dateStyle: 'medium', timeStyle: 'short' });
 }
 
-/** A <input type="datetime-local"> value (local time) as ISO, and back. */
+/** IST is UTC+05:30 all year. */
+const IST_MS = 330 * 60_000;
+
+/** A time as its India wall clock, "YYYY-MM-DDTHH:MM:SS.sssZ" (the Z is not meant), or null. */
+function istClock(v: string | number): string | null {
+  const t = new Date(v).getTime();
+  return Number.isNaN(t) ? null : new Date(t + IST_MS).toISOString();
+}
+
+/** The India calendar day (YYYY-MM-DD) of a time. */
+export function istDay(v: string | number): string | null {
+  return istClock(v)?.slice(0, 10) ?? null;
+}
+
+/** A <input type="datetime-local"> value, read as India time, as ISO; and back. */
 export function localToIso(local: string): string | null {
-  const d = new Date(local);
+  const d = new Date(`${local}+05:30`);
   return Number.isNaN(d.getTime()) ? null : d.toISOString();
 }
 
 export function isoToLocal(iso: string): string {
-  const d = new Date(iso);
-  const pad = (n: number) => String(n).padStart(2, '0');
-  return `${d.getFullYear()}-${pad(d.getMonth() + 1)}-${pad(d.getDate())}T${pad(d.getHours())}:${pad(d.getMinutes())}`;
+  return istClock(iso)?.slice(0, 16) ?? '';
 }
 
 /** A gym's map pin for Near me, typed as "lat, lon" (comma or space); blank clears it. Throws otherwise. */

@@ -1,7 +1,7 @@
-import { describe, expect, it } from 'vitest';
+import { afterAll, beforeAll, describe, expect, it, vi } from 'vitest';
 
 import { isAuthError } from './errors';
-import { challengeCodeFromPath, parsePin, parsePrizes, pinText, prizesText, rankLabel, toCsv } from './format';
+import { challengeCodeFromPath, fmtTime, isoToLocal, istDay, localToIso, parsePin, parsePrizes, pinText, prizesText, rankLabel, toCsv } from './format';
 import { STATES } from './states';
 
 describe('admin helpers', () => {
@@ -84,5 +84,26 @@ describe('isAuthError', () => {
     expect(isAuthError('JWT expired')).toBe(false);
     expect(isAuthError(null)).toBe(false);
     expect(isAuthError(undefined)).toBe(false);
+  });
+});
+
+describe('India time', () => {
+  beforeAll(() => {
+    vi.stubEnv('TZ', 'America/New_York');
+  });
+  afterAll(() => {
+    vi.unstubAllEnvs();
+  });
+
+  it('shows and reads times in IST wherever the browser is', () => {
+    expect(new Date('2026-12-22T00:00:00Z').getTimezoneOffset()).not.toBe(-330);
+    expect(fmtTime('2026-12-22T00:00:00Z')).toContain('5:30');
+    expect(fmtTime('2026-12-22T20:00:00Z')).toContain('23 Dec');
+    expect(localToIso('2026-12-22T05:30')).toBe('2026-12-22T00:00:00.000Z');
+    expect(localToIso('')).toBeNull();
+    expect(isoToLocal('2026-12-21T20:00:00+00:00')).toBe('2026-12-22T01:30');
+    expect(isoToLocal('nonsense')).toBe('');
+    expect(istDay('2026-12-21T20:00:00.123456+00:00')).toBe('2026-12-22');
+    expect(istDay('nonsense')).toBeNull();
   });
 });

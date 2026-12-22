@@ -1,6 +1,13 @@
 import type { Session } from '@supabase/supabase-js';
 import { useEffect, useState, type ReactElement, type ReactNode } from 'react';
 
+import { BugReports } from './pages/BugReports';
+import { GymsEvents } from './pages/GymsEvents';
+import { Overview } from './pages/Overview';
+import { Players } from './pages/Players';
+import { Purchases } from './pages/Purchases';
+import { Reports } from './pages/Reports';
+import { GHOST, PRIMARY } from './pages/ui';
 import { onAuthError, rpc, supabase } from './supabase';
 
 export type Tab =
@@ -25,17 +32,17 @@ function Placeholder() {
 
 /** One component per tab, in the order the tabs are shown. */
 const PAGES: Record<Tab, () => ReactElement> = {
-  Overview: Placeholder,
-  Players: Placeholder,
+  Overview,
+  Players,
   Duels: Placeholder,
   Social: Placeholder,
   Economy: Placeholder,
-  Purchases: Placeholder,
+  Purchases,
   Seasons: Placeholder,
   Ghosts: Placeholder,
-  Reports: Placeholder,
-  'Bug reports': Placeholder,
-  'Gyms & events': Placeholder,
+  Reports,
+  'Bug reports': BugReports,
+  'Gyms & events': GymsEvents,
   Waitlist: Placeholder,
   Logs: Placeholder,
   Config: Placeholder,
@@ -59,10 +66,6 @@ function dropSignInReturnFromAddress() {
   }
   if (url.href !== location.href) history.replaceState(history.state, '', url);
 }
-
-const BUTTON = 'cursor-pointer rounded-[10px] px-4 py-2 font-bold';
-const PRIMARY = `${BUTTON} bg-(--accent-orange) text-(--bg-obsidian) hover:brightness-110`;
-const GHOST = `${BUTTON} border border-(--border-medium) hover:border-(--accent-orange)`;
 
 // Local scope: signing out here must not sign the same account out of the phone app.
 const signOut = () => void supabase.auth.signOut({ scope: 'local' });
@@ -228,8 +231,11 @@ export function AdminApp() {
           ))}
         </nav>
       </header>
-      <main className="p-4">
-        <h2 className="mb-3 text-xl">{tab}</h2>
+      <main className="mx-auto max-w-7xl min-w-0 p-4">
+        <div className="mb-3 flex flex-wrap items-baseline justify-between gap-2">
+          <h2 className="text-xl">{tab}</h2>
+          <p className="text-xs text-(--ink-muted)">Times are in India time.</p>
+        </div>
         <Page key={tab} />
       </main>
     </>

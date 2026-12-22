@@ -149,3 +149,22 @@ describe('AdminApp sign-in notice', () => {
     await vi.waitFor(() => expect(address()).toBe('/admin/'));
   });
 });
+
+describe('AdminApp times', () => {
+  beforeEach(() => {
+    localStorage.clear();
+    localStorage.setItem('repknock-admin-auth', JSON.stringify(session()));
+    serve(() => json({ super: true }));
+    vi.stubGlobal('fetch', fetched);
+  });
+  afterEach(() => {
+    cleanup();
+    vi.unstubAllGlobals();
+  });
+
+  it('says once that times are in India time', async () => {
+    await openAt('/admin/');
+    await screen.findByRole('navigation', { name: 'Sections' });
+    expect(screen.getAllByText('Times are in India time.')).toHaveLength(1);
+  });
+});

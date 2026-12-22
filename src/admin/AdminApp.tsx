@@ -45,6 +45,20 @@ const TABS = Object.keys(PAGES) as Tab[];
 type Who = { super: boolean; email: string | null };
 type Access = { userId: string; who: Who | null; error: string | null };
 
+/** Removes what a refused or failed sign-in left in the address, so a reload does not repeat it. */
+function dropAuthErrorFromAddress() {
+  const names = ['error', 'error_code', 'error_description'];
+  const url = new URL(location.href);
+  const hash = new URLSearchParams(url.hash.slice(1));
+  names.forEach((name) => url.searchParams.delete(name));
+  // An ordinary anchor is not a list of parameters: rewrite the hash only if it holds one of these.
+  if (names.some((name) => hash.has(name))) {
+    names.forEach((name) => hash.delete(name));
+    url.hash = hash.toString();
+  }
+  if (url.href !== location.href) history.replaceState(history.state, '', url);
+}
+
 const BUTTON = 'cursor-pointer rounded-[10px] px-4 py-2 font-bold';
 const PRIMARY = `${BUTTON} bg-(--accent-orange) text-(--bg-obsidian) hover:brightness-110`;
 const GHOST = `${BUTTON} border border-(--border-medium) hover:border-(--accent-orange)`;
@@ -74,9 +88,22 @@ export function AdminApp() {
   const userId = session?.user.id;
 
   useEffect(() => {
-    void supabase.auth.getSession().then(({ data }) => setSession(data.session));
+    let live = true;
+    // The session itself arrives here, starting with INITIAL_SESSION.
     const { data } = supabase.auth.onAuthStateChange((_event, s) => setSession(s));
-    return () => data.subscription.unsubscribe();
+    // That event carries no reason, so ask why a sign-in return or a stored session did not work.
+    void (async () => {
+      const started = await supabase.auth.initialize();
+      const stored = await supabase.auth.getSession();
+      if (!live) return;
+      const failure = started.error ?? stored.error;
+      if (failure && !stored.data.session) setNotice(failure.message);
+      dropAuthErrorFromAddress();
+    })();
+    return () => {
+      live = false;
+      data.subscription.unsubscribe();
+    };
   }, []);
 
   // Declared before the access check, so that call is covered too.

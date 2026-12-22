@@ -1,4 +1,4 @@
-import { createClient, type SupabaseClient } from '@supabase/supabase-js';
+import { createClient, isAuthRetryableFetchError, type SupabaseClient } from '@supabase/supabase-js';
 
 import { isAuthError } from './lib/errors';
 
@@ -28,7 +28,13 @@ export async function rpc<T>(fn: string, args: Record<string, unknown> = {}): Pr
   const { data, error, status } = await supabase.rpc(fn, args);
   if (error) {
     const failure = Object.assign(new Error(error.message), { status, code: error.code });
-    if (isAuthError(failure)) authErrorHandler?.();
+    if (isAuthError(failure)) {
+      // If the token could not be refreshed just now, the call went out with the public key alone
+      // and was refused. The stored session may still recover, so keep it and let the caller retry.
+      const { error: renewal } = await supabase.auth.getSession();
+      if (isAuthRetryableFetchError(renewal)) throw new Error('Could not renew your session. Check the connection and try again.');
+      authErrorHandler?.();
+    }
     throw failure;
   }
   return data as T;

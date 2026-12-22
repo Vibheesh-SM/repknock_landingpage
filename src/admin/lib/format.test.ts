@@ -22,6 +22,10 @@ describe('admin helpers', () => {
     expect(toCsv(cells.map((a) => ({ a })), ['a'])).toBe(`a\r\n"'=SUM(A1)"\r\n"'+1"\r\n"'-2"\r\n"'@cmd"\r\n`);
   });
 
+  it('toCsv guards a leading tab or CR, and leaves numbers as numbers', () => {
+    expect(toCsv([{ a: '\t=1' }, { a: '\r=1' }, { a: -50 }, { a: ['=1'] }], ['a'])).toBe(`a\r\n"'\t=1"\r\n"'\r=1"\r\n-50\r\n"'=1"\r\n`);
+  });
+
   it('prizes from "place:coins+item" text, and back', () => {
     expect(parsePrizes('1:500, 2:200+paint_hair_ice, 3:+aura_ember')).toEqual([
       { place: 1, coins: 500, item: null },

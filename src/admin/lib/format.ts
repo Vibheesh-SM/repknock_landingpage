@@ -3,13 +3,14 @@
 export type Prize = { place: number; coins: number; item: string | null };
 
 /**
- * Rows as CSV (RFC 4180, CRLF). A cell starting with = + - @ is prefixed with ' so a spreadsheet
+ * Rows as CSV (RFC 4180, CRLF). Text starting with = + - @, tab or CR is prefixed with ' so a spreadsheet
  * shows it as text instead of running it (player names are typed by players).
  */
 export function toCsv(rows: readonly Record<string, unknown>[], columns: readonly string[]): string {
   const cell = (v: unknown) => {
     let s = v === null || v === undefined ? '' : String(v);
-    if (/^[=+\-@]/.test(s)) s = `'${s}`;
+    // A real number cannot carry a formula, and must stay a number (-50 dumbbells).
+    if (typeof v !== 'number' && /^[=+\-@\t\r]/.test(s)) s = `'${s}`;
     return /[",\r\n]/.test(s) || s.startsWith("'") ? `"${s.replace(/"/g, '""')}"` : s;
   };
   return [columns.join(','), ...rows.map((r) => columns.map((c) => cell(r[c])).join(','))].join('\r\n') + '\r\n';

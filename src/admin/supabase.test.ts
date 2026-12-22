@@ -1,14 +1,22 @@
 import { beforeEach, describe, expect, it, vi } from 'vitest';
 
-import { onAuthError, rpc } from './supabase';
+import { AuthRetryableFetchError } from '@supabase/supabase-js';
+
+import { isAuthError, onAuthError, rpc } from './supabase';
 
 const answer = vi.hoisted(() => vi.fn());
-vi.mock('@supabase/supabase-js', () => ({ createClient: () => ({ rpc: answer }) }));
+const getSession = vi.hoisted(() => vi.fn());
+vi.mock('@supabase/supabase-js', async (original) => ({
+  ...(await original<typeof import('@supabase/supabase-js')>()),
+  createClient: () => ({ rpc: answer, auth: { getSession } }),
+}));
 
 describe('rpc', () => {
   const handler = vi.fn();
   beforeEach(() => {
+    answer.mockClear();
     handler.mockReset();
+    getSession.mockReset().mockResolvedValue({ data: { session: null }, error: null });
     onAuthError(handler);
   });
 
@@ -22,6 +30,16 @@ describe('rpc', () => {
     answer.mockResolvedValue({ data: null, error: { message: 'JWT expired', code: 'PGRST301' }, status: 401 });
     await expect(rpc('admin_x')).rejects.toThrow('JWT expired');
     expect(handler).toHaveBeenCalledTimes(1);
+  });
+
+  it('keeps the session when the refusal came from a refresh that may yet succeed', async () => {
+    answer.mockResolvedValue({ data: null, error: { message: 'permission denied for function admin_x', code: '42501' }, status: 401 });
+    getSession.mockResolvedValue({ data: { session: null }, error: new AuthRetryableFetchError('Failed to fetch', 0) });
+    const failure = await rpc('admin_x').catch((e: unknown) => e);
+    expect(failure).toHaveProperty('message', 'Could not renew your session. Check the connection and try again.');
+    expect(isAuthError(failure)).toBe(false);
+    expect(handler).not.toHaveBeenCalled();
+    expect(answer).toHaveBeenCalledTimes(1);
   });
 
   it('leaves other refusals to the caller', async () => {

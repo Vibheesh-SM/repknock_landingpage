@@ -1,6 +1,7 @@
-import { useCallback, useEffect, useState } from 'react';
+import { useCallback, useEffect, useMemo, useState } from 'react';
 
-type Result<T> = { run: () => Promise<T>; n: number; data: T | null; error: string | null };
+type Request<T> = { load: () => Promise<T> };
+type Result<T> = { request: Request<T>; n: number; data: T | null; error: string | null };
 
 /**
  * Loads with `fn` when `deps` change and whenever `reload` is called. A late answer to an older
@@ -9,26 +10,29 @@ type Result<T> = { run: () => Promise<T>; n: number; data: T | null; error: stri
 export function useLoad<T>(fn: () => Promise<T>, deps: readonly unknown[]) {
   const [result, setResult] = useState<Result<T> | null>(null);
   const [n, setN] = useState(0);
+  // A new object whenever `deps` change, even if the caller passes the same function each time.
   // eslint-disable-next-line react-hooks/exhaustive-deps
-  const run = useCallback(fn, deps);
+  const request = useMemo<Request<T>>(() => ({ load: fn }), deps);
+  const reload = useCallback(() => setN((x) => x + 1), []);
   useEffect(() => {
     let live = true;
-    run()
+    request
+      .load()
       .then((data) => {
-        if (live) setResult({ run, n, data, error: null });
+        if (live) setResult({ request, n, data, error: null });
       })
       .catch((e: unknown) => {
         const error = e instanceof Error ? e.message : String(e);
-        if (live) setResult((old) => ({ run, n, data: old?.run === run ? old.data : null, error }));
+        if (live) setResult((old) => ({ request, n, data: old?.request === request ? old.data : null, error }));
       });
     return () => {
       live = false;
     };
-  }, [run, n]);
-  const current = result?.run === run ? result : null;
+  }, [request, n]);
+  const current = result?.request === request ? result : null;
   return {
     data: current?.data ?? null,
     error: current?.n === n ? current.error : null,
-    reload: () => setN((x) => x + 1),
+    reload,
   };
 }

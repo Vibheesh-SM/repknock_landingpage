@@ -86,13 +86,14 @@ function Activity() {
   const series = useLoad(() => rpc<{ day: string; action: string; n: number }[]>('admin_audit_series', { p_days: 30 }), []);
   // p_action is always sent, null for all: without it the server's older function answers instead.
   const filters = { p_action: action || null, p_from: dayStart(from), p_to: dayEnd(to) };
+  const actions = [...new Set([...ACTIONS, ...(series.data ?? []).map((r) => r.action)])];
 
   return (
     <>
       <LoadState data={series.data} error={series.error} />
       {series.data && <PerDay title="Admin actions per day by type, all actions, last 30 days" rows={series.data} keyOf={(r) => r.action} known={ACTIONS} />}
       <div className="flex flex-wrap items-end gap-2">
-        <Choice label="Action" value={action} options={[['', 'all'], ...ACTIONS.map((a) => [a, a] as [string, string])]} onChange={setAction} />
+        <Choice label="Action" value={action} options={[['', 'all'], ...actions.map((a) => [a, a] as [string, string])]} onChange={setAction} />
         <Field label="From day">
           <input className={INPUT} type="date" value={from} onChange={(e) => setFrom(e.target.value)} />
         </Field>

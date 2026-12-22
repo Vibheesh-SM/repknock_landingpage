@@ -1,9 +1,8 @@
 /** A list loaded one page at a time. `<PagedList>` and `<Older>` (Paged.tsx) draw it. */
-import { useState } from 'react';
+import { useRef, useState } from 'react';
 
 import { PAGE } from '../lib/paging';
 import { useLoad } from '../lib/useLoad';
-import { useAction } from './useAction';
 
 /**
  * The first page, and more on request. A changed `deps` starts from the first page. `reload` keeps every
@@ -17,20 +16,37 @@ export function usePaged<T>(
   { keyOf, size = PAGE }: { keyOf?: (row: T) => string; size?: number } = {},
 ) {
   const first = useLoad(() => load(null, 0), deps);
-  // The older pages, and the first page they were loaded under.
-  const [older, setOlder] = useState<{ of: T[] | null; pages: T[][] }>({ of: null, pages: [] });
-  const { busy, msg, run } = useAction();
+  // The older pages and their request, all belonging to the first page `of`: under another one they are gone.
+  const [older, setOlder] = useState<{ of: T[] | null; pages: T[][]; busy: boolean; error: string | null }>({
+    of: null,
+    pages: [],
+    busy: false,
+    error: null,
+  });
+  // One request at a time under one first page; a disabled button only shows after a render.
+  const asking = useRef<T[] | null>(null);
+  const current = older.of === first.data;
 
-  const pages = first.data ? [first.data, ...(older.of === first.data ? older.pages : [])] : [];
+  const pages = first.data ? [first.data, ...(current ? older.pages : [])] : [];
   const all = pages.flat();
   const rows = keyOf ? [...new Map(all.map((r) => [keyOf(r), r])).values()] : all;
   const partial = (pages.at(-1)?.length ?? 0) >= size;
-  const next = () =>
-    void run(async () => {
-      const of = first.data;
-      const page = await load(all.at(-1)!, all.length);
-      setOlder((old) => ({ of, pages: old.of === of ? [...old.pages, page] : [page] }));
-    });
+  const next = () => {
+    const of = first.data;
+    if (!of || asking.current === of) return;
+    asking.current = of;
+    setOlder((old) => ({ of, pages: old.of === of ? old.pages : [], busy: true, error: null }));
+    load(all.at(-1)!, all.length)
+      .then((page) => setOlder((old) => (old.of === of ? { ...old, pages: [...old.pages, page], busy: false } : old)))
+      .catch((e: unknown) => {
+        const error = e instanceof Error ? e.message : String(e);
+        setOlder((old) => (old.of === of ? { ...old, busy: false, error } : old));
+      })
+      .finally(() => {
+        if (asking.current === of) asking.current = null;
+      });
+  };
+  const msg = current && older.error !== null ? { ok: false, text: older.error } : null;
 
-  return { data: first.data, error: first.error, reload: first.reload, rows, partial, busy, msg, next };
+  return { data: first.data, error: first.error, reload: first.reload, rows, partial, busy: current && older.busy, msg, next };
 }

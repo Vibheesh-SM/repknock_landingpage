@@ -21,6 +21,8 @@ import { Seasons } from './Seasons';
 import { Social } from './Social';
 
 vi.mock('../supabase', () => ({ rpc: vi.fn() }));
+// Lists of a hundred and a thousand rows take seconds in jsdom when every test file runs at once.
+vi.setConfig({ testTimeout: 20_000 });
 
 type Args = Record<string, unknown>;
 let answers: Record<string, (args: Args, signal?: AbortSignal) => unknown> = {};
@@ -359,6 +361,23 @@ describe.each([
     expect(screen.queryByText('message 100')).toBeNull();
   });
 
+  it('forgets a pending "Older" request when a filter changes: no error from it, and the new list can page', async () => {
+    let fail: (e: Error) => void = () => {};
+    answers[fn] = (args) => {
+      if (args.p_before_at === null) return first();
+      return args.p_with_bots ? [row(100)] : new Promise((_, reject) => (fail = reject));
+    };
+    render(<Page />);
+    fireEvent.click(await screen.findByText('Older', { selector: 'button' }));
+    fireEvent.click(screen.getByLabelText('Include bots'));
+    await vi.waitFor(() => expect(calls(fn)).toHaveLength(3));
+    fireEvent.click(await screen.findByText('Older', { selector: 'button' }));
+    expect(await screen.findByText('message 100')).toBeTruthy();
+    await act(async () => fail(new Error('old request failed')));
+    expect(screen.queryByRole('alert')).toBeNull();
+    expect(screen.getByText('message 100')).toBeTruthy();
+  });
+
   it('keeps every row until the reload after a resolve arrives, then starts from the first page', async () => {
     let arrive: (v: unknown) => void = () => {};
     let firsts = 0;
@@ -418,7 +437,7 @@ describe('Purchases', () => {
     expect(calls('admin_transactions')).toEqual([{ p_limit: 1000, p_offset: 0 }, { p_limit: 1000, p_offset: 1000 }]);
     fireEvent.click(screen.getByText('Download CSV'));
     await vi.waitFor(() => expect(calls('admin_log_export')).toEqual([{ p_kind: 'transactions', p_rows: 1001 }]));
-  }, 20_000);
+  });
 
   it('logs a CSV download', async () => {
     render(<Purchases />);
@@ -820,7 +839,7 @@ describe('Duels', () => {
       { ...NO_FILTER, p_before_at: first[99]!.at, p_before_id: first[99]!.id },
     ]);
     expect(screen.queryByRole('button', { name: 'Older' })).toBeNull();
-  }, 20_000); // a hundred rows and role queries: slow when every test file runs at once
+  });
 
   it('shows the id of a player with no name', async () => {
     answers.admin_duels = () => [duelRow(1, { a_name: null, b_name: '' })];
@@ -1306,7 +1325,7 @@ describe('Logs: admin activity', () => {
     fireEvent.click(await screen.findByText('Older', { selector: 'button' }));
     expect(await screen.findByText('target 100')).toBeTruthy();
     expect(calls('admin_audit_log')).toEqual([ASK, { ...ASK, p_before_at: at(99), p_before_id: '901' }]);
-  }, 20_000);
+  });
 
   it('filters by action and India days, from the first page, and drops a late answer', async () => {
     let arrive: (v: unknown) => void = () => {};
@@ -1335,6 +1354,7 @@ describe('Logs: admin activity', () => {
     const chart = screen.getByRole('figure', { name: /^Admin actions per day by type/ });
     await vi.waitFor(() => expect(chart.querySelector('thead')!.textContent).toContain('something_new'));
     expect(chart.querySelector('thead')!.textContent).toContain('view_player');
+    expect(within(screen.getByLabelText('Action')).getByRole('option', { name: 'something_new' })).toBeTruthy();
     expect(calls('admin_audit_series')).toEqual([{ p_days: 30 }]);
   });
 });

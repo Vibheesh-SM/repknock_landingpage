@@ -25,6 +25,14 @@
     --accent-orange: #FF5500;
     --accent-amber: #FFAA00;
     --accent-crimson: #FF3333;
+
+    /* Chart series, in this fixed order: the site's orange and indigo, then amber, indigo and orange
+       stepped to sit in the readable lightness band on --bg-surface (see charts/series.ts). */
+    --series-1: #FF5500;
+    --series-2: #5E68B8;
+    --series-3: #B88000;
+    --series-4: #7F8BE0;
+    --series-5: #A8461A;
   }
 
   html {

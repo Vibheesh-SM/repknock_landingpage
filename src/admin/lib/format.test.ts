@@ -1,7 +1,7 @@
 import { afterAll, beforeAll, describe, expect, it, vi } from 'vitest';
 
 import { isAuthError } from './errors';
-import { challengeCodeFromPath, fmtTime, isoToLocal, istDay, localToIso, parsePin, parsePrizes, pinText, prizesText, rankLabel, toCsv } from './format';
+import { asText, challengeCodeFromPath, fmtTime, isoToLocal, istDay, localToIso, parsePin, parsePrizes, pinText, prizesText, rankLabel, toCsv } from './format';
 import { STATES } from './states';
 
 describe('admin helpers', () => {
@@ -108,5 +108,23 @@ describe('India time', () => {
     expect(isoToLocal('nonsense')).toBe('');
     expect(istDay('2026-12-21T20:00:00.123456+00:00')).toBe('2026-12-22');
     expect(istDay('nonsense')).toBeNull();
+  });
+});
+
+// String() and templates throw on an object such as {"toString":1}, which a player can send.
+const HOSTILE = { toString: 1, valueOf: 1 };
+
+describe('asText', () => {
+  it('keeps text, numbers and booleans, dashes nothing, and writes anything else as JSON', () => {
+    expect([asText('a'), asText(''), asText(0), asText(false)]).toEqual(['a', '', '0', 'false']);
+    expect([asText(null), asText(undefined)]).toEqual(['—', '—']);
+    expect(asText(HOSTILE)).toBe('{"toString":1,"valueOf":1}');
+    expect(asText([1, HOSTILE])).toBe('[1,{"toString":1,"valueOf":1}]');
+  });
+
+  it('is what rankLabel and toCsv read unknown values with', () => {
+    expect(rankLabel({ rank: HOSTILE })).toBe('—');
+    expect(rankLabel({ rank: 'ACE', sub: HOSTILE, stars: HOSTILE })).toBe('ACE {"toString":1,"valueOf":1} ★{"toString":1,"valueOf":1}');
+    expect(toCsv([{ a: HOSTILE }], ['a'])).toBe('a\r\n"{""toString"":1,""valueOf"":1}"\r\n');
   });
 });

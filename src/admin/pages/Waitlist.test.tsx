@@ -270,6 +270,13 @@ describe('Waitlist problems', () => {
     expect(screen.getByRole('cell', { name: 'p0@example.com' })).toBeTruthy();
   });
 
+  it('says in its own words that the admin session could not be checked', async () => {
+    vi.mocked(connectWaitlist).mockRejectedValueOnce(Object.assign(new Error('Your admin session could not be checked.'), { code: 'admin/session' }));
+    open();
+    await connect();
+    expect(screen.getByRole('alert').textContent).toBe('Your admin session could not be checked.');
+  });
+
   it('says the list was refused when the list read is denied', async () => {
     vi.mocked(waitlistPage).mockRejectedValue(fire('permission-denied'));
     open();

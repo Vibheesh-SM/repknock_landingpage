@@ -1,6 +1,7 @@
 /** What the admin tabs share: buttons and fields, cards, tables and loading lines. */
-import { useId, type ReactNode } from 'react';
+import { Component, useId, type ReactNode } from 'react';
 
+import { asText } from '../lib/format';
 import type { Message } from './useAction';
 
 const BUTTON = 'cursor-pointer rounded-[10px] px-4 py-2 font-bold disabled:cursor-default disabled:opacity-50';
@@ -60,6 +61,30 @@ export function Problem({ children }: { children: ReactNode }) {
       {children}
     </p>
   );
+}
+
+/**
+ * Catches what cannot be drawn under it (data of an unexpected shape, say), so that the rest of the admin
+ * page keeps working. `onBack` leaves a page that covers another.
+ */
+export class Boundary extends Component<{ children: ReactNode; onBack?: () => void }, { why: string | null }> {
+  state = { why: null as string | null };
+  static getDerivedStateFromError(e: unknown) {
+    return { why: e instanceof Error ? e.message : asText(e) };
+  }
+  render() {
+    if (this.state.why === null) return this.props.children;
+    return (
+      <div className="space-y-3">
+        {this.props.onBack && (
+          <button type="button" className={GHOST} onClick={this.props.onBack}>
+            Back
+          </button>
+        )}
+        <Problem>This page could not be shown: {this.state.why}</Problem>
+      </div>
+    );
+  }
 }
 
 /** A load's error, else "Loading…" while there is nothing to show yet. Data already shown stays. */

@@ -1,6 +1,6 @@
 import type { PointerEvent } from 'react';
 
-import { fmtTime } from '../lib/format';
+import { asText, fmtTime } from '../lib/format';
 import { useActive, useWidth } from './hooks';
 import { Figure, Legend, NoData, SrTable, Tooltip } from './parts';
 import { clamp, ticks } from './scale';
@@ -49,7 +49,7 @@ export function RepTimeline({
   const strangers = [...new Set(reps.map((r) => r.player))].filter((id) => !known.some((p) => p.id === id));
   const rows = [
     ...known.map((p) => ({ id: p.id, name: p.name || 'unnamed', note: p.note })),
-    ...strangers.map((id) => ({ id, name: `Unknown player ${String(id ?? '').slice(0, 8)}`.trim(), note: undefined })),
+    ...strangers.map((id) => ({ id, name: `Unknown player ${asText(id ?? '').slice(0, 8)}`.trim(), note: undefined })),
   ].map((row, i) => ({
     ...row,
     color: i < 2 ? look(i).color : 'var(--ink-muted)',

@@ -167,6 +167,48 @@ describe('AdminApp gate', () => {
     expect(firebase.disconnect).not.toHaveBeenCalled();
   });
 
+  it('says a tab could not be shown, with why, and the other tabs keep working', async () => {
+    vi.spyOn(console, 'error').mockImplementation(() => {}); // React reports what the boundary caught
+    serve(() => json({ super: true }));
+    const served = fetched.getMockImplementation()!;
+    fetched.mockImplementation(async (input, init) =>
+      String(input).endsWith('/rpc/admin_dashboard') ? json({ ...DASHBOARD, products: 5 }) : served(input, init),
+    );
+    await openAt('/admin/');
+    expect((await screen.findByRole('alert')).textContent).toMatch(/^This page could not be shown: ./);
+    fireEvent.click(screen.getByRole('button', { name: 'Config' }));
+    await screen.findByText('Season pass rules');
+    expect(screen.queryByRole('alert')).toBeNull();
+  });
+
+  /** A visit with nothing stored, or with what a sign-in return leaves in the address. */
+  const startSignedOut = async (path: string) => {
+    localStorage.removeItem('repknock-admin-auth');
+    serve(() => json({ super: true }));
+    firebase.disconnect.mockReset().mockResolvedValue(undefined);
+    await openAt(path);
+    await screen.findByRole('button', { name: 'Sign in with Google' });
+    await act(() => new Promise((done) => setTimeout(done, 20)));
+    await act(() => vi.dynamicImportSettled());
+  };
+
+  it('tries the waitlist sign-out again at start-up when there is no session', async () => {
+    localStorage.setItem('repknock-admin-waitlist', '1');
+    await startSignedOut('/admin/');
+    await vi.waitFor(() => expect(firebase.disconnect).toHaveBeenCalledTimes(1));
+  });
+
+  it('does not at start-up when the waitlist was never connected', async () => {
+    await startSignedOut('/admin/');
+    expect(firebase.disconnect).not.toHaveBeenCalled();
+  });
+
+  it('does not during a sign-in return that has brought no session', async () => {
+    localStorage.setItem('repknock-admin-waitlist', '1');
+    await startSignedOut('/admin/?code=abc');
+    expect(firebase.disconnect).not.toHaveBeenCalled();
+  });
+
   it('returns to sign-in on a 401, without the "Sign-in failed" prefix', async () => {
     serve(() => json({ message: 'JWT expired' }, 401));
     await openAt('/admin/');

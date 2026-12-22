@@ -78,9 +78,14 @@ export async function connectWaitlist(): Promise<'ok' | 'not_admin'> {
   await signInWithPopup(auth(), provider);
   rememberConnected(true);
   // The admin may have signed out while the popup was open: then no Firebase session stays behind.
-  if (!(await supabase.auth.getSession()).data.session) {
+  const { data, error } = await supabase.auth.getSession();
+  if (error || !data.session) {
     await disconnect();
-    throw new Error('You signed out of the admin page, so Firebase was signed out too.');
+    // An error says nothing about whether the admin signed out.
+    const said = error
+      ? `Your admin session could not be checked, so Firebase was signed out. Connect again. (${error.message})`
+      : 'You signed out of the admin page, so Firebase was signed out too.';
+    throw Object.assign(new Error(said), { code: 'admin/session' });
   }
   return checkAdmin();
 }

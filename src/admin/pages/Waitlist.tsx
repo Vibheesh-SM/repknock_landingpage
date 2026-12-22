@@ -47,6 +47,8 @@ function explain(e: unknown, denied: Trouble): Trouble {
       return { text: 'Could not reach Firebase. Check the network connection and try again.' };
     case 'permission-denied':
       return denied;
+    case 'admin/session':
+      return { text: message(e) };
     default:
       return { text: `Firebase failed: ${message(e)}` };
   }

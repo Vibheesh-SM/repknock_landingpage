@@ -174,6 +174,16 @@ describe('connectWaitlist', () => {
     expect(getDocFromServer).not.toHaveBeenCalled();
   });
 
+  it('does not claim the admin signed out when the session could not be checked, and still leaves no Firebase session', async () => {
+    popup();
+    getSession.mockResolvedValue({ data: { session: null }, error: new Error('fetch failed') });
+    await expect(connectWaitlist()).rejects.toThrow(
+      /^Your admin session could not be checked, so Firebase was signed out\. Connect again\. \(fetch failed\)$/,
+    );
+    expect(signOut).toHaveBeenCalledWith(auth);
+    expect(wasConnected()).toBe(false);
+  });
+
   it('asks for the admin session only after the popup has resolved', async () => {
     let close!: () => void;
     vi.mocked(signInWithPopup).mockReturnValue(new Promise<void>((done) => (close = done)) as never);

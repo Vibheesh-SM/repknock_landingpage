@@ -2,6 +2,7 @@ import { beforeEach, describe, expect, it, vi } from 'vitest';
 
 import { AuthRetryableFetchError } from '@supabase/supabase-js';
 
+import { replyLost } from './lib/errors';
 import { isAuthError, onAuthError, rpc } from './supabase';
 
 const answer = vi.hoisted(() => vi.fn());
@@ -38,6 +39,7 @@ describe('rpc', () => {
     const failure = await rpc('admin_x').catch((e: unknown) => e);
     expect(failure).toHaveProperty('message', 'Could not renew your session. Check the connection and try again.');
     expect(isAuthError(failure)).toBe(false);
+    expect(replyLost(failure)).toBe(false); // the server did answer: it refused
     expect(handler).not.toHaveBeenCalled();
     expect(answer).toHaveBeenCalledTimes(1);
   });

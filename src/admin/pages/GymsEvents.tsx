@@ -2,6 +2,7 @@
 import { useState } from 'react';
 
 import { fmtTime, isoToLocal, localToIso, parsePin, parsePrizes, pinText, prizesText, rankLabel, type Prize } from '../lib/format';
+import { replyLost } from '../lib/errors';
 import { STATES } from '../lib/states';
 import { useLoad } from '../lib/useLoad';
 import { rpc } from '../supabase';
@@ -13,6 +14,16 @@ type Gym = { id: string; name: string; address: string; city: string; state_code
 type GymDraft = { id: string | null; name: string; address: string; city: string; state: string; district: string; active: boolean; owners: string; pin: string };
 /** A gym's own map pin (a place of business), for Near me. */
 type Pin = { id: string; lat: number; lon: number };
+
+/** One step of a save: its failure says what was saved and what was not. */
+async function step<T>(call: Promise<T>, refused: (why: string) => string, lost: (why: string) => string): Promise<T> {
+  try {
+    return await call;
+  } catch (e) {
+    const why = (e as Error).message;
+    throw new Error(replyLost(e) ? lost(why) : refused(why));
+  }
+}
 
 const NEW_GYM: GymDraft = { id: null, name: '', address: '', city: '', state: 'MH', district: '', active: true, owners: '', pin: '' };
 
@@ -46,26 +57,39 @@ function Gyms({ gyms }: { gyms: { data: Gym[] | null; error: string | null; relo
     void run(async () => {
       // Checked before anything is saved, so a typo in the pin saves nothing.
       const pin = parsePin(draft.pin);
-      const id = await rpc<string>('admin_save_gym', {
-        p_id: draft.id,
-        p_name: draft.name,
-        p_address: draft.address,
-        p_city: draft.city,
-        p_state: draft.state,
-        p_district: draft.district || null,
-        p_active: draft.active,
-      });
-      // The gym exists now: if what follows fails, saving again must edit it, not add another.
-      setDraft((d) => d && { ...d, id });
-      const owners = draft.owners
-        .split(/[\s,;]+/)
-        .map((e) => e.trim())
-        .filter(Boolean);
-      await rpc('admin_set_gym_owners', { p_gym: id, p_emails: owners });
-      // Outdated before the call: a pin can be stored even when the reply is lost.
-      setOutdated(pins.data);
+      // Whatever happens from here, the list is read again: it shows what was saved.
       try {
-        await rpc('admin_set_gym_location', { p_gym: id, p_lat: pin.lat, p_lon: pin.lon });
+        const id = await step(
+          rpc<string>('admin_save_gym', {
+            p_id: draft.id,
+            p_name: draft.name,
+            p_address: draft.address,
+            p_city: draft.city,
+            p_state: draft.state,
+            p_district: draft.district || null,
+            p_active: draft.active,
+          }),
+          (why) => why,
+          (why) => `The reply was lost, so the gym may have been ${draft.id ? 'changed' : 'created'}. Check the list before trying again. (${why})`,
+        );
+        // The gym exists now: if what follows fails, saving again must edit it, not add another.
+        setDraft((d) => d && { ...d, id });
+        const owners = draft.owners
+          .split(/[\s,;]+/)
+          .map((e) => e.trim())
+          .filter(Boolean);
+        await step(
+          rpc('admin_set_gym_owners', { p_gym: id, p_emails: owners }),
+          (why) => `Gym saved, owners and map pin not: ${why}`,
+          (why) => `Gym saved. The reply for the owners was lost, so check them before trying again; the map pin was not saved: ${why}`,
+        );
+        // Outdated before the call: a pin can be stored even when the reply is lost.
+        setOutdated(pins.data);
+        await step(
+          rpc('admin_set_gym_location', { p_gym: id, p_lat: pin.lat, p_lon: pin.lon }),
+          (why) => `Gym and owners saved, map pin not: ${why}`,
+          (why) => `Gym and owners saved. The reply for the map pin was lost, so check it before trying again: ${why}`,
+        );
         setDraft(null);
       } finally {
         gyms.reload();

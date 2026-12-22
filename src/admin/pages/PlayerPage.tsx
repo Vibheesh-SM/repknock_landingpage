@@ -3,11 +3,12 @@ import { useRef, useState } from 'react';
 import { Bars } from '../charts/Bars';
 import { Timeline } from '../charts/Timeline';
 import { fmtTime, istDay, rankLabel } from '../lib/format';
+import { replyLost } from '../lib/errors';
 import { useLoad } from '../lib/useLoad';
 import { rpc } from '../supabase';
 import { countByDay, daySeries, today } from './days';
 import { DuelHost, DuelLink } from './DuelPage';
-import { ActionMessage, Card, DANGER, DataTable, Facts, Field, GHOST, INPUT, Json, LoadState, Long, Mono, Muted, Pill, PRIMARY, Problem } from './ui';
+import { ActionMessage, Boundary, Card, DANGER, DataTable, Facts, Field, GHOST, INPUT, Json, LoadState, Long, Mono, Muted, Pill, PRIMARY, Problem } from './ui';
 import { useAction } from './useAction';
 
 /**
@@ -67,7 +68,11 @@ const when = (t: string | null | undefined) => <Mono>{fmtTime(t)}</Mono>;
 
 export function PlayerPage(props: { id: string; onClose?: () => void; onChanged?: () => void }) {
   // Keyed, so that what was typed for one player is never sent for another.
-  return <PlayerView key={props.id} {...props} />;
+  return (
+    <Boundary key={props.id} onBack={props.onClose}>
+      <PlayerView {...props} />
+    </Boundary>
+  );
 }
 
 function PlayerView({ id, onClose, onChanged }: { id: string; onClose?: () => void; onChanged?: () => void }) {
@@ -400,17 +405,32 @@ function Moderation({ player: p, onDone }: { player: Player; onDone: () => void 
       setUnbanned(p.banned);
       onDone();
     }, 'Unbanned.');
-  const grant = () =>
+  const grant = () => {
+    // "5-5" would be sent as null, which the server takes as 0.
+    const whole = !coins || /^-?\d+$/.test(coins);
+    const amount = whole ? Number(coins) : 0;
+    const who = p.name || p.shortCode;
+    const question =
+      amount < 0
+        ? `Take ${-amount} dumbbells from ${who}${item ? ` and grant item ${item}` : ''}?`
+        : `Grant ${[(amount > 0 || !item) && `${amount} dumbbells`, item && `item ${item}`].filter(Boolean).join(' and ')} to ${who}?`;
+    if (whole && !confirm(question)) return;
     void run(async () => {
-      // "5-5" would be sent as null, which the server takes as 0.
-      if (coins && !/^-?\d+$/.test(coins)) throw new Error('Dumbbells must be a whole number, such as 50 or -50.');
-      await rpc('admin_grant', { p_player: p.id, p_coins: coins ? Number(coins) : 0, p_item: item || null, p_reason: note });
+      if (!whole) throw new Error('Dumbbells must be a whole number, such as 50 or -50.');
+      try {
+        await rpc('admin_grant', { p_player: p.id, p_coins: amount, p_item: item || null, p_reason: note });
+      } catch (e) {
+        if (!replyLost(e)) throw e;
+        onDone(); // reads the grants again
+        throw new Error(`The reply was lost, so the grant may have gone through. Check the Grants list before trying again. (${(e as Error).message})`);
+      }
       // Emptied only on success, so a late second click has nothing to send.
       setCoins('');
       setItem('');
       setNote('');
       onDone();
     }, 'Granted. The player gets it the next time the app syncs.');
+  };
 
   return (
     <Card title="Ban and grant">

@@ -26,7 +26,9 @@ export function markReps(
   for (const player of dropped ? new Set(reps.map((r) => r.player)) : []) {
     if (player === recording) continue;
     const mine = reps.filter((r) => r.player === player).sort((a, b) => a.seq - b.seq);
-    const n = dropped![player] ?? 0;
+    // Stored JSON: compared as it is only when it is a number.
+    const said: unknown = dropped![player] ?? 0;
+    const n = typeof said === 'number' ? said : 0;
     let found = 0;
     if (n > 0) {
       // Without both times the rule cannot be applied.
@@ -49,7 +51,7 @@ export function markReps(
     }
     // A rep that arrived after an early finish was judged shows only in the count.
     const stored = counted?.[player];
-    if (found !== n || (stored !== undefined && mine.length - found !== stored)) unsure.push(player);
+    if (n !== said || found !== n || (stored !== undefined && mine.length - found !== stored)) unsure.push(player);
   }
   return { reps: reps.map((r) => ({ ...r, kept: !lost.has(r) })), unsure };
 }

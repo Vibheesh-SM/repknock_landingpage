@@ -1,6 +1,6 @@
 import { useState } from 'react';
 
-import { fmtTime } from '../lib/format';
+import { asText, fmtTime } from '../lib/format';
 import { cursor } from '../lib/paging';
 import { rpc } from '../supabase';
 import { BotsSwitch, Older } from './Paged';
@@ -61,9 +61,9 @@ export function BugReports() {
     const errors = (Array.isArray(ctx.errors) ? ctx.errors : []).filter((e): e is PhoneError => !!e && typeof e === 'object');
     return (
       <div className="min-w-40 max-w-sm text-xs wrap-anywhere text-(--ink-secondary)">
-        <div>{ctx.device ? String(ctx.device) : 'no details sent'}</div>
-        {ctx.app ? <div>app {String(ctx.app)}</div> : null}
-        {ctx.from ? <div>on {String(ctx.from)}</div> : null}
+        <div>{ctx.device ? asText(ctx.device) : 'no details sent'}</div>
+        {ctx.app ? <div>app {asText(ctx.app)}</div> : null}
+        {ctx.from ? <div>on {asText(ctx.from)}</div> : null}
         {Object.keys(ctx).length > 0 && (
           <button type="button" className={`${GHOST} mt-1`} aria-expanded={open === r.id} onClick={() => setOpen(open === r.id ? null : r.id)}>
             {open === r.id ? 'Hide' : `Details${errors.length ? ` · ${errors.length} error${errors.length > 1 ? 's' : ''}` : ''}`}
@@ -73,12 +73,12 @@ export function BugReports() {
           <div className="mt-2">
             {PHONE_KEYS.filter((k) => ctx[k] !== undefined).map((k) => (
               <div key={k}>
-                <b>{k}</b>: {String(ctx[k])}
+                <b>{k}</b>: {asText(ctx[k])}
               </div>
             ))}
             {errors.map((e, i) => (
               <pre key={i} className="font-mono-code mt-2 max-h-48 overflow-auto whitespace-pre-wrap">
-                {`${e.fatal ? 'FATAL ' : ''}${String(e.at ?? '')} ${String(e.where ?? '')}\n${String(e.message ?? '')}`}
+                {`${e.fatal ? 'FATAL ' : ''}${asText(e.at ?? '')} ${asText(e.where ?? '')}\n${asText(e.message ?? '')}`}
               </pre>
             ))}
           </div>

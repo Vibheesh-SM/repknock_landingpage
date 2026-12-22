@@ -15,7 +15,7 @@ import { Purchases } from './pages/Purchases';
 import { Reports } from './pages/Reports';
 import { Seasons } from './pages/Seasons';
 import { Social } from './pages/Social';
-import { GHOST, Muted, PRIMARY, Problem } from './pages/ui';
+import { Boundary, GHOST, Muted, PRIMARY, Problem } from './pages/ui';
 import { onAuthError, rpc, supabase } from './supabase';
 
 export type Tab =
@@ -137,6 +137,9 @@ export function AdminApp() {
       if (!stored.data.session) {
         if (failure) setNotice(`Sign-in failed: ${failure.message}`);
         else if (returned) setNotice('Sign-in did not finish. Try again.');
+        // Signed out, for sure: a Firebase sign-out that failed before is tried again. Not on a sign-in
+        // return, nor when a stored session could not be read just now.
+        if (!returned && !failure) endWaitlist();
       }
       dropSignInReturnFromAddress();
     })();
@@ -264,9 +267,11 @@ export function AdminApp() {
           <h2 className="text-xl">{tab}</h2>
           <p className="text-xs text-(--ink-muted)">Times are in India time.</p>
         </div>
-        <Suspense fallback={<Muted>Loading…</Muted>}>
-          <Page key={tab} />
-        </Suspense>
+        <Boundary key={tab}>
+          <Suspense fallback={<Muted>Loading…</Muted>}>
+            <Page />
+          </Suspense>
+        </Boundary>
       </main>
     </>
   );

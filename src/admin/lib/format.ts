@@ -3,12 +3,27 @@
 export type Prize = { place: number; coins: number; item: string | null };
 
 /**
+ * Player- or server-supplied JSON as text. Never `String()` or a template on such a value: both throw on
+ * an object like {"toString":1}, and React cannot draw an object at all.
+ */
+export function asText(v: unknown): string {
+  if (v === null || v === undefined) return '—';
+  if (typeof v === 'string') return v;
+  if (typeof v === 'number' || typeof v === 'boolean') return String(v);
+  try {
+    return JSON.stringify(v) ?? '—';
+  } catch {
+    return '—'; // nested too deep to write out
+  }
+}
+
+/**
  * Rows as CSV (RFC 4180, CRLF). Text starting with = + - @, tab or CR is prefixed with ' so a spreadsheet
  * shows it as text instead of running it (player names are typed by players).
  */
 export function toCsv(rows: readonly Record<string, unknown>[], columns: readonly string[]): string {
   const cell = (v: unknown) => {
-    let s = v === null || v === undefined ? '' : String(v);
+    let s = v === null || v === undefined ? '' : Array.isArray(v) ? v.map(asText).join(',') : asText(v);
     // A real number cannot carry a formula, and must stay a number (-50 dumbbells).
     if (typeof v !== 'number' && /^[=+\-@\t\r]/.test(s)) s = `'${s}`;
     return /[",\r\n]/.test(s) || s.startsWith("'") ? `"${s.replace(/"/g, '""')}"` : s;
@@ -38,9 +53,13 @@ const ROMAN = ['I', 'II', 'III', 'IV', 'V'];
 /** A ranked state (packages/ranked) as "ACE II ★1"; GOD has no subdivision. */
 export function rankLabel(state: unknown): string {
   if (!state || typeof state !== 'object') return '—';
-  const s = state as { rank?: string; sub?: number; stars?: number };
-  if (!s.rank) return '—';
-  return s.rank === 'GOD' ? `GOD ★${s.stars ?? 0}` : `${s.rank} ${ROMAN[(s.sub ?? 1) - 1] ?? s.sub} ★${s.stars ?? 0}`;
+  const s = state as { rank?: unknown; sub?: unknown; stars?: unknown };
+  if (typeof s.rank !== 'string' || !s.rank) return '—';
+  const stars = asText(s.stars ?? 0);
+  if (s.rank === 'GOD') return `GOD ★${stars}`;
+  const sub = s.sub ?? 1;
+  const roman = typeof sub === 'number' ? ROMAN[sub - 1] : undefined;
+  return `${s.rank} ${roman ?? asText(sub)} ★${stars}`;
 }
 
 const CODE = /^[23456789ABCDEFGHJKMNPQRSTVWXYZ]{6}$/;

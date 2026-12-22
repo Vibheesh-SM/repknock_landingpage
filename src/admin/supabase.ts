@@ -33,7 +33,10 @@ export async function rpc<T>(fn: string, args: Record<string, unknown> = {}, sig
       // If the token could not be refreshed just now, the call went out with the public key alone
       // and was refused. The stored session may still recover, so keep it and let the caller retry.
       const { error: renewal } = await supabase.auth.getSession();
-      if (isAuthRetryableFetchError(renewal)) throw new Error('Could not renew your session. Check the connection and try again.');
+      // No status, so that it is not taken for an ended session; still a refusal.
+      if (isAuthRetryableFetchError(renewal)) {
+        throw Object.assign(new Error('Could not renew your session. Check the connection and try again.'), { refused: true });
+      }
       authErrorHandler?.();
     }
     throw failure;

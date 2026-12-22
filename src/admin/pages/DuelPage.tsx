@@ -3,10 +3,10 @@ import { useRef, useState, type ReactNode } from 'react';
 
 import { RepTimeline } from '../charts/RepTimeline';
 import { markReps, type DuelRep } from '../lib/duel';
-import { fmtTime } from '../lib/format';
+import { asText, fmtTime } from '../lib/format';
 import { useLoad } from '../lib/useLoad';
 import { rpc } from '../supabase';
-import { Card, DataTable, Facts, GHOST, Json, LINK, LoadState, Long, Mono, Muted, Pill, Problem } from './ui';
+import { Boundary, Card, DataTable, Facts, GHOST, Json, LINK, LoadState, Long, Mono, Muted, Pill, Problem } from './ui';
 
 type Player = { id: string; shortCode: string | null; name: string | null; isBot: boolean | null };
 type Result = {
@@ -71,7 +71,11 @@ export function DuelHost({ children }: { children: (open: (id: string) => void, 
 }
 
 export function DuelPage(props: { id: string; onClose?: () => void }) {
-  return <DuelView key={props.id} {...props} />;
+  return (
+    <Boundary key={props.id} onBack={props.onClose}>
+      <DuelView {...props} />
+    </Boundary>
+  );
 }
 
 function DuelView({ id, onClose }: { id: string; onClose?: () => void }) {
@@ -118,7 +122,8 @@ function Detail({ data }: { data: Duel }) {
     const name = player?.name || player?.shortCode || id.slice(0, 8) || 'unknown';
     return { id, player, ready, state, seenAt, left, recording, name: recording ? `${name} (recording)` : name };
   });
-  const nameOf = (id: string) => sides.find((s) => s.id === id)?.name ?? id.slice(0, 8);
+  // The result is stored JSON: its values are read as unknown.
+  const nameOf = (id: unknown) => sides.find((s) => s.id === id)?.name ?? asText(id).slice(0, 8);
   // Only a judged duel says which reps count.
   const judged = !!result?.dropped;
   const { reps, unsure } = markReps(data.reps ?? [], d.starts_at, d.ends_at, result, sides.find((s) => s.recording)?.id);
@@ -160,9 +165,9 @@ function Detail({ data }: { data: Duel }) {
             ['Last state', (s) => s.state ?? '—'],
             ['Last seen', (s) => when(s.seenAt)],
             ['Left', (s) => (s.left === undefined ? '—' : s.left ? 'yes' : 'no')],
-            ['Counted', (s) => result?.counted?.[s.id] ?? '—'],
-            ['Dropped', (s) => result?.dropped?.[s.id] ?? '—'],
-            ['Outcome', (s) => result?.outcome?.[s.id] ?? '—'],
+            ['Counted', (s) => asText(result?.counted?.[s.id])],
+            ['Dropped', (s) => asText(result?.dropped?.[s.id])],
+            ['Outcome', (s) => asText(result?.outcome?.[s.id])],
           ]}
           empty="No players."
         />
@@ -171,7 +176,8 @@ function Detail({ data }: { data: Duel }) {
       <Card title="Stored result">
         {result?.cancelled && (
           <p className="text-sm">
-            Cancelled: {result.cancelled}.{result.notReady?.length ? ` Not ready: ${result.notReady.map(nameOf).join(', ')}` : ''}
+            Cancelled: {asText(result.cancelled)}.
+            {Array.isArray(result.notReady) && result.notReady.length ? ` Not ready: ${result.notReady.map(nameOf).join(', ')}` : ''}
           </p>
         )}
         {result ? <Json value={result} /> : <Muted>No result.</Muted>}
@@ -180,8 +186,8 @@ function Detail({ data }: { data: Duel }) {
       {ghost && <Muted>The recorded side of a ghost duel: its reps are not stored with this duel, only its count.</Muted>}
       {unsure.map((player) => (
         <Problem key={player}>
-          This page's marks for {nameOf(player)} do not match the stored judgement ({result?.counted?.[player] ?? '—'} counted,{' '}
-          {result?.dropped?.[player] ?? 0} dropped), so they may be wrong. A rep can also reach the server after the duel was judged.
+          This page's marks for {nameOf(player)} do not match the stored judgement ({asText(result?.counted?.[player])} counted,{' '}
+          {asText(result?.dropped?.[player] ?? 0)} dropped), so they may be wrong. A rep can also reach the server after the duel was judged.
         </Problem>
       ))}
       <Muted>
@@ -197,7 +203,7 @@ function Detail({ data }: { data: Duel }) {
         players={sides.map((s) => {
           if (!s.id) return null;
           const stored = result?.counted?.[s.id];
-          const note = s.recording ? `${stored === undefined ? '' : `${stored} counted; `}reps not stored with this duel` : undefined;
+          const note = s.recording ? `${stored === undefined ? '' : `${asText(stored)} counted; `}reps not stored with this duel` : undefined;
           return { id: s.id, name: s.name, note };
         })}
       />

@@ -568,7 +568,7 @@ describe('GymsEvents', () => {
     fireEvent.click(await screen.findByRole('button', { name: 'New gym' }));
     fireEvent.change(screen.getByLabelText('Name'), { target: { value: 'Iron Temple' } });
     fireEvent.click(screen.getByRole('button', { name: 'Save' }));
-    expect((await screen.findByRole('alert')).textContent).toBe('owners failed');
+    expect((await screen.findByRole('alert')).textContent).toMatch(/owners failed/);
     fireEvent.click(screen.getByRole('button', { name: 'Save' }));
     await vi.waitFor(() => expect(calls('admin_save_gym')).toHaveLength(2));
     expect(calls('admin_save_gym')[1]).toMatchObject({ p_id: 'new-gym', p_name: 'Iron Temple' });
@@ -778,7 +778,9 @@ describe('Gym drafts and reloads', () => {
     fireEvent.click(editButton());
     // Everything settled before the calls are counted: the reload asks from an effect, after the message is drawn.
     await settle(() => fireEvent.click(button('Save')));
-    expect(screen.getByRole('alert').textContent).toBe('reply lost');
+    expect(screen.getByRole('alert').textContent).toBe(
+      'Gym and owners saved. The reply for the map pin was lost, so check it before trying again: reply lost',
+    );
     expect(editButton().disabled).toBe(true);
     expect(button('Save').disabled).toBe(true);
     expect(calls('admin_gym_locations')).toHaveLength(2);
@@ -1475,5 +1477,188 @@ describe('Logs: player timeline', () => {
     expect(calls('admin_player')).toEqual([]);
     sub('Back to the search');
     expect(screen.getByRole('button', { name: EVIL })).toBeTruthy();
+  });
+});
+
+/** What the server refusing looks like; a lost reply has no HTTP status (or 0). */
+const refused = (message: string) => () => Promise.reject(Object.assign(new Error(message), { status: 400 }));
+const lost = () => Promise.reject(Object.assign(new Error('Failed to fetch'), { status: 0, code: '' }));
+// PostgREST answers most of the database's own P0 errors with 500: the code says it was the database.
+const raised = (message: string) => () => Promise.reject(Object.assign(new Error(message), { status: 500, code: 'P0002' }));
+const gateway = () => Promise.reject(Object.assign(new Error('Bad gateway'), { status: 502 }));
+
+describe('A grant', () => {
+  const fill = async (coins: string, item: string) => {
+    await settle(() => render(<PlayerPage id={ID} />));
+    fireEvent.change(screen.getByLabelText(/^Dumbbells/), { target: { value: coins } });
+    fireEvent.change(screen.getByLabelText(/^Shop item id/), { target: { value: item } });
+    fireEvent.change(screen.getByLabelText('Reason'), { target: { value: 'prize' } });
+  };
+  const named = { ...EMPTY_PLAYER, name: 'Asha' };
+
+  it.each([
+    ['50', '', 'Grant 50 dumbbells to Asha?'],
+    ['-50', '', 'Take 50 dumbbells from Asha?'],
+    ['', 'paint_hair_ice', 'Grant item paint_hair_ice to Asha?'],
+    ['50', 'paint_hair_ice', 'Grant 50 dumbbells and item paint_hair_ice to Asha?'],
+    ['-50', 'paint_hair_ice', 'Take 50 dumbbells from Asha and grant item paint_hair_ice?'],
+  ])('asks first (%s, %s), and sends nothing when refused', async (coins, item, question) => {
+    const ask = vi.fn(() => false);
+    vi.stubGlobal('confirm', ask);
+    answers.admin_player = () => named;
+    await fill(coins, item);
+    await press('Grant');
+    expect(ask.mock.calls).toEqual([[question]]);
+    expect(calls('admin_grant')).toEqual([]);
+    expect(screen.queryByText(/^Granted/)).toBeNull();
+    expect((screen.getByLabelText('Reason') as HTMLInputElement).value).toBe('prize');
+  });
+
+  it('that lost its reply says it may have gone through, and reloads the grants', async () => {
+    answers.admin_player = () => named;
+    answers.admin_grant = lost;
+    await fill('50', '');
+    await press('Grant');
+    expect(screen.getByRole('alert').textContent).toBe(
+      'The reply was lost, so the grant may have gone through. Check the Grants list before trying again. (Failed to fetch)',
+    );
+    expect(calls('admin_player')).toHaveLength(2);
+    expect((screen.getByLabelText(/^Dumbbells/) as HTMLInputElement).value).toBe('50');
+  });
+
+  it.each([
+    ['a 400', refused('bad item id'), 'bad item id'],
+    ['a 500 with a database code', raised('no_player'), 'no_player'],
+  ])('that the server refused with %s says only why, and reloads nothing', async (_, answer, why) => {
+    answers.admin_player = () => named;
+    answers.admin_grant = answer;
+    await fill('50', '');
+    await press('Grant');
+    expect(screen.getByRole('alert').textContent).toBe(why);
+    expect(calls('admin_player')).toHaveLength(1);
+  });
+
+  it('answered by a gateway with no code may have gone through', async () => {
+    answers.admin_player = () => named;
+    answers.admin_grant = gateway;
+    await fill('50', '');
+    await press('Grant');
+    expect(screen.getByRole('alert').textContent).toMatch(/^The reply was lost, so the grant may have gone through/);
+  });
+});
+
+describe('A gym save that stops part way', () => {
+  const create = async () => {
+    await settle(() => render(<GymsEvents />));
+    await press('New gym');
+    fireEvent.change(screen.getByLabelText('Name'), { target: { value: 'Iron Temple' } });
+    await press('Save');
+  };
+  beforeEach(() => {
+    answers.admin_save_gym = () => 'g1';
+  });
+  const alert_ = () => screen.getByRole('alert').textContent;
+  const reloaded = () => {
+    expect(calls('admin_gyms')).toHaveLength(2);
+    expect(calls('admin_gym_locations')).toHaveLength(2);
+  };
+
+  it.each([
+    ['admin_set_gym_owners', refused('no_gym'), 'Gym saved, owners and map pin not: no_gym'],
+    ['admin_set_gym_owners', lost, 'Gym saved. The reply for the owners was lost, so check them before trying again; the map pin was not saved: Failed to fetch'],
+    ['admin_set_gym_location', refused('bad_pin'), 'Gym and owners saved, map pin not: bad_pin'],
+    ['admin_set_gym_location', lost, 'Gym and owners saved. The reply for the map pin was lost, so check it before trying again: Failed to fetch'],
+    ['admin_save_gym', refused('bad_district'), 'bad_district'],
+    ['admin_set_gym_owners', raised('no_gym'), 'Gym saved, owners and map pin not: no_gym'],
+    ['admin_set_gym_location', gateway, 'Gym and owners saved. The reply for the map pin was lost, so check it before trying again: Bad gateway'],
+    ['admin_save_gym', lost, 'The reply was lost, so the gym may have been created. Check the list before trying again. (Failed to fetch)'],
+  ])('at %s says what was saved, and reloads the list', async (fn, answer, said) => {
+    answers[fn] = answer;
+    await create();
+    expect(alert_()).toBe(said);
+    reloaded();
+    expect(screen.queryByText('Saved.')).toBeNull();
+  });
+});
+
+describe('Player-supplied JSON', () => {
+  const HOSTILE = { toString: 1, valueOf: 1 };
+  const AS_TEXT = '{"toString":1,"valueOf":1}';
+
+  it('in a bug report context is shown as text, and the page stays', async () => {
+    answers.admin_bug_reports = () => [
+      {
+        id: 1, created_at: '2026-12-22T00:00:00Z', reporter: ID, reporter_code: 'RA-TEST', reporter_name: 'Asha', reporter_email: null,
+        kind: 'bug', message: 'broken', resolved_at: null, resolution: null,
+        context: { device: HOSTILE, app: HOSTILE, from: HOSTILE, ram: null, errors: [{ at: HOSTILE, where: HOSTILE, message: HOSTILE, fatal: HOSTILE }] },
+      },
+    ];
+    await settle(() => render(<BugReports />));
+    expect(screen.getByText('broken')).toBeTruthy();
+    await press('Details · 1 error');
+    expect(document.querySelector('pre')!.textContent).toBe(`FATAL ${AS_TEXT} ${AS_TEXT}\n${AS_TEXT}`);
+    expect(screen.getByText('ram').parentElement!.textContent).toBe('ram: —');
+    expect(screen.getByText('device').parentElement!.textContent).toBe(`device: ${AS_TEXT}`);
+  });
+
+  it('in a duel result is shown as text', async () => {
+    answers.admin_duel = () => ({
+      ...DUEL_ANSWER,
+      duel: {
+        ...DUEL_ANSWER.duel,
+        result: { outcome: { [ID]: HOSTILE }, counted: { [ID]: HOSTILE }, dropped: { [ID]: HOSTILE }, cancelled: HOSTILE, notReady: [HOSTILE] },
+      },
+    });
+    await settle(() => render(<DuelPage id={DUEL} />));
+    expect(screen.getByRole('figure', { name: 'Reps over the duel' })).toBeTruthy();
+    expect(screen.getByText(/^Cancelled:/).textContent).toContain(`Cancelled: ${AS_TEXT}.`);
+  });
+
+  it('in a duel result is shown when notReady is not a list', async () => {
+    answers.admin_duel = () => ({ ...DUEL_ANSWER, duel: { ...DUEL_ANSWER.duel, result: { cancelled: 'x', notReady: 'ab' } } });
+    await settle(() => render(<DuelPage id={DUEL} />));
+    expect(screen.getByText(/^Cancelled:/).textContent).toBe('Cancelled: x.');
+  });
+});
+
+describe('Hostile JSON on the player page', () => {
+  it('is shown as text in look, physique, rank and a season', async () => {
+    const hostile = { toString: 1, valueOf: 1 };
+    answers.admin_player = () => ({
+      ...EMPTY_PLAYER,
+      look: hostile,
+      physique: hostile,
+      ranked: { rank: 'ACE', sub: hostile, stars: hostile },
+      seasons: [{ season: 's1', high: { rank: hostile }, position: null, prize: null }],
+    });
+    await settle(() => render(<PlayerPage id={ID} />));
+    expect(screen.getByRole('region', { name: 'Season results' })).toBeTruthy();
+    expect(screen.queryByText(/could not be shown/)).toBeNull();
+  });
+});
+
+describe('A detail page that cannot be drawn', () => {
+  beforeEach(() => {
+    vi.spyOn(console, 'error').mockImplementation(() => {}); // React reports what the boundary caught
+  });
+
+  it('says so for a player, and can still be left', async () => {
+    answers.admin_player = () => ({ ...EMPTY_PLAYER, duels: 5 });
+    const onClose = vi.fn();
+    await settle(() => render(<PlayerPage id={ID} onClose={onClose} />));
+    expect(screen.getByRole('alert').textContent).toMatch(/^This page could not be shown: .*map/);
+    await press('Back');
+    expect(onClose).toHaveBeenCalledTimes(1);
+  });
+
+  it('says so for a duel, keeps the page under it, and can be left', async () => {
+    answers.admin_player = () => ({ ...EMPTY_PLAYER, duels: [{ id: DUEL, kind: 'quick', status: 'done', created_at: at(0), outcome: 'win', cancelled: null }] });
+    answers.admin_duel = () => ({ ...DUEL_ANSWER, reps: 5 });
+    await settle(() => render(<PlayerPage id={ID} />));
+    await settle(() => fireEvent.click(screen.getByRole('button', { name: `Open duel ${DUEL}` })));
+    expect(screen.getByRole('alert').textContent).toMatch(/^This page could not be shown: /);
+    await press('Back');
+    expect(screen.getByRole('region', { name: 'Profile' })).toBeTruthy();
+    expect(screen.queryByRole('alert')).toBeNull();
   });
 });

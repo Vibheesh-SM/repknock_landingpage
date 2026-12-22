@@ -49,3 +49,10 @@ describe('markReps', () => {
     expect(markReps(reps, START, END, { dropped: {}, counted: { a: 2, b: 1 } }).unsure).toEqual([]);
   });
 });
+
+it('marks nothing, and says it is unsure, when the stored drop count is not a number', () => {
+  const rep = { player: 'p', seq: 1, tMs: 1000, depthDeg: null, receivedAt: '2026-12-20T10:00:05Z' };
+  const out = markReps([rep], '2026-12-20T10:00:04Z', '2026-12-20T10:01:04Z', { dropped: { p: { toString: 1, valueOf: 1 } } });
+  expect(out.reps.map((r) => r.kept)).toEqual([true]);
+  expect(out.unsure).toEqual(['p']);
+});

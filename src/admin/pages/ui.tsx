@@ -33,6 +33,23 @@ export function Field({ label, className = '', children }: { label: string; clas
   );
 }
 
+export function Json({ value }: { value: unknown }) {
+  return <pre className="font-mono-code max-h-64 overflow-auto rounded-lg bg-(--bg-obsidian) p-3 text-xs">{JSON.stringify(value, null, 2)}</pre>;
+}
+
+export function Facts({ items }: { items: [string, ReactNode][] }) {
+  return (
+    <dl className="grid grid-cols-2 gap-3 text-sm md:grid-cols-4">
+      {items.map(([label, value]) => (
+        <div key={label} className="min-w-0">
+          <dt className="text-xs text-(--ink-muted)">{label}</dt>
+          <dd className="wrap-anywhere">{value}</dd>
+        </div>
+      ))}
+    </dl>
+  );
+}
+
 export function Muted({ children }: { children: ReactNode }) {
   return <p className="text-sm text-(--ink-muted)">{children}</p>;
 }

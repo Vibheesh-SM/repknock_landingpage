@@ -2,11 +2,17 @@ import type { Session } from '@supabase/supabase-js';
 import { useEffect, useState, type ReactElement, type ReactNode } from 'react';
 
 import { BugReports } from './pages/BugReports';
+import { Config } from './pages/Config';
+import { Duels } from './pages/Duels';
+import { Economy } from './pages/Economy';
+import { Ghosts } from './pages/Ghosts';
 import { GymsEvents } from './pages/GymsEvents';
 import { Overview } from './pages/Overview';
 import { Players } from './pages/Players';
 import { Purchases } from './pages/Purchases';
 import { Reports } from './pages/Reports';
+import { Seasons } from './pages/Seasons';
+import { Social } from './pages/Social';
 import { GHOST, PRIMARY } from './pages/ui';
 import { onAuthError, rpc, supabase } from './supabase';
 
@@ -34,18 +40,18 @@ function Placeholder() {
 const PAGES: Record<Tab, () => ReactElement> = {
   Overview,
   Players,
-  Duels: Placeholder,
-  Social: Placeholder,
-  Economy: Placeholder,
+  Duels,
+  Social,
+  Economy,
   Purchases,
-  Seasons: Placeholder,
-  Ghosts: Placeholder,
+  Seasons,
+  Ghosts,
   Reports,
   'Bug reports': BugReports,
   'Gyms & events': GymsEvents,
   Waitlist: Placeholder,
   Logs: Placeholder,
-  Config: Placeholder,
+  Config,
 };
 const TABS = Object.keys(PAGES) as Tab[];
 

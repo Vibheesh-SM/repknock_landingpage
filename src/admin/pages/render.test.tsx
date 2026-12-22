@@ -1,15 +1,23 @@
 // @vitest-environment jsdom
 import { act, cleanup, fireEvent, render, screen, within } from '@testing-library/react';
+import { StrictMode } from 'react';
 import { afterAll, afterEach, beforeAll, beforeEach, describe, expect, it, vi } from 'vitest';
 
 import { rpc } from '../supabase';
 import { BugReports } from './BugReports';
+import { Config } from './Config';
+import { DuelPage } from './DuelPage';
+import { Duels } from './Duels';
+import { Economy } from './Economy';
+import { Ghosts } from './Ghosts';
 import { GymsEvents } from './GymsEvents';
 import { Overview } from './Overview';
 import { PlayerPage, PlayerTimeline } from './PlayerPage';
 import { Players } from './Players';
 import { Purchases } from './Purchases';
 import { Reports } from './Reports';
+import { Seasons } from './Seasons';
+import { Social } from './Social';
 
 vi.mock('../supabase', () => ({ rpc: vi.fn() }));
 
@@ -135,6 +143,7 @@ describe('PlayerPage', () => {
     expect(await screen.findByText(/never made a profile/)).toBeTruthy();
     expect(screen.queryByRole('button', { name: 'Ban' })).toBeNull();
     expect(screen.queryByRole('button', { name: 'Grant' })).toBeNull();
+    await screen.findByText('No entries.'); // the ledger loads on its own
     for (const [name, line] of EMPTY_LINES) expect(within(section(name)).getByText(line), name).toBeTruthy();
   });
 
@@ -223,6 +232,10 @@ const zeroDay = (day: string) => ({
   earned: 0,
   spent: 0,
   purchases: 0,
+  earnedByKind: {},
+  spentByKind: {},
+  friendRequests: 0,
+  reports: 0,
 });
 const DASHBOARD = { onlineNow: 0, activeToday: 0, active7d: 0, players: 0, banned: 0, paidUsers: 0, payersEver: 0, duelsToday: 0, gyms: 0, products: [] };
 
@@ -481,15 +494,15 @@ describe('Limits and failures', () => {
     expect(screen.queryByRole('button', { name: 'Try again' })).toBeNull();
   });
 
-  it.each([
-    [300, true],
-    [299, false],
-  ])('with %i reports, says whether the chart may undercount: %s', async (n, said) => {
-    const report = (i: number) => ({ id: i, created_at: new Date().toISOString(), reason: 'name', resolved_at: null });
-    answers.admin_reports = () => Array.from({ length: n }, (_, i) => report(i));
+  it('charts the reports of each day from the server, not from the listed rows', async () => {
+    answers.admin_reports = () => [];
+    answers.admin_series = () => [{ ...zeroDay('2026-12-22'), reports: 41 }];
     render(<Reports />);
-    await screen.findByRole('group', { name: /reports per day/i });
-    expect(screen.queryByText(/may undercount earlier days/) !== null).toBe(said);
+    const chart = await screen.findByRole('figure', { name: /reports per day/i });
+    expect(chart.querySelector('tbody tr:last-child')!.textContent).toContain('41');
+    expect(screen.queryByText(/undercount/)).toBeNull();
+    fireEvent.click(screen.getByRole('button', { name: 'Refresh' }));
+    await vi.waitFor(() => expect(calls('admin_series')).toEqual([{ p_days: 30 }, { p_days: 30 }]));
   });
 });
 
@@ -574,4 +587,397 @@ it('offers to try again when a player did not load', async () => {
   fail = false;
   fireEvent.click(retry);
   expect(await screen.findByRole('region', { name: 'Profile' })).toBeTruthy();
+});
+
+const B = '00000000-0000-4000-8000-00000000000b';
+const DUEL = '00000000-0000-4000-8000-0000000000d1';
+const at = (i: number) => `2026-12-20T10:00:00.${String(900000 - i).padStart(6, '0')}+00:00`;
+
+/** One row of admin_duels. */
+const duelRow = (i: number, more: object = {}) => ({
+  id: `00000000-0000-4000-8000-${String(i).padStart(12, '0')}`,
+  at: at(i),
+  kind: 'quick',
+  status: 'done',
+  a: ID,
+  a_name: `Asha ${i}`,
+  b: B,
+  b_name: 'Bilal',
+  a_count: 12,
+  b_count: 9,
+  outcome: { [ID]: 'win', [B]: 'loss' },
+  ranked: true,
+  ...more,
+});
+const LOBBY = { challenges: [], queue: [] };
+
+/** admin_duel: the duel is the table's row, the players and reps are camelCase. */
+const rep = (player: string, seq: number, tMs: number) => ({
+  player,
+  seq,
+  tMs,
+  depthDeg: 80,
+  receivedAt: new Date(Date.parse('2026-12-20T10:00:04+00:00') + tMs + 200).toISOString(),
+});
+const DUEL_ANSWER = {
+  duel: {
+    id: DUEL,
+    kind: 'quick',
+    status: 'done',
+    a: ID,
+    b: B,
+    a_ready: true,
+    b_ready: true,
+    a_state: 'ready',
+    b_state: 'ready',
+    a_seen_at: null,
+    b_seen_at: null,
+    a_left: false,
+    b_left: false,
+    created_at: '2026-12-20T09:59:50+00:00',
+    starts_at: '2026-12-20T10:00:04+00:00',
+    ends_at: '2026-12-20T10:01:04+00:00',
+    ghost_run: null,
+    result: { outcome: { [ID]: 'win', [B]: 'loss' }, counted: { [ID]: 2, [B]: 1 }, dropped: { [ID]: 1, [B]: 0 }, reason: 'reps', ranked: true },
+  },
+  a: { id: ID, shortCode: 'RA-AAAA', name: EVIL, isBot: false },
+  b: { id: B, shortCode: 'RA-BBBB', name: 'Bilal', isBot: true },
+  // The second rep of the first player comes 300 ms after the first: too soon to count.
+  reps: [rep(ID, 1, 1000), rep(ID, 2, 1300), rep(ID, 3, 2500), rep(B, 1, 1500)],
+};
+
+describe('Duels', () => {
+  beforeEach(() => {
+    answers.admin_live_lobby = () => LOBBY;
+  });
+
+  const NO_FILTER = { p_kind: null, p_status: null, p_player: null, p_from: null, p_to: null, p_with_bots: false, p_limit: 100 };
+
+  it('asks for "Older" with the strings of the last row, and leaves bots out until asked', async () => {
+    const first = Array.from({ length: 100 }, (_, i) => duelRow(i));
+    answers.admin_duels = (args) => (args.p_before_at === null ? first : [duelRow(100)]);
+    render(<Duels />);
+    fireEvent.click(await screen.findByRole('button', { name: 'Older' }));
+    expect(await screen.findByText('Asha 100')).toBeTruthy();
+    expect(screen.getByText('Asha 0')).toBeTruthy();
+    expect(calls('admin_duels')).toEqual([
+      { ...NO_FILTER, p_before_at: null, p_before_id: null },
+      { ...NO_FILTER, p_before_at: first[99]!.at, p_before_id: first[99]!.id },
+    ]);
+    expect(screen.queryByRole('button', { name: 'Older' })).toBeNull();
+  });
+
+  it('starts from the first page when a filter changes, and drops a late answer for the old one', async () => {
+    let arrive: (v: unknown) => void = () => {};
+    answers.admin_duels = (args) => {
+      if (args.p_with_bots) return [duelRow(7, { b_name: 'Botty' })];
+      return args.p_before_at === null ? Array.from({ length: 100 }, (_, i) => duelRow(i)) : new Promise((resolve) => (arrive = resolve));
+    };
+    render(<Duels />);
+    fireEvent.click(await screen.findByRole('button', { name: 'Older' }));
+    fireEvent.click(screen.getByLabelText('Include bots'));
+    expect(await screen.findByText('Botty')).toBeTruthy();
+    await act(async () => arrive([duelRow(101)]));
+    expect(screen.queryByText(/^Asha (0|101)$/)).toBeNull();
+    expect(calls('admin_duels').at(-1)).toMatchObject({ p_with_bots: true, p_before_at: null, p_before_id: null });
+  });
+
+  it('sends the filters, the dates as India day bounds, and checks the player id first', async () => {
+    render(<Duels />);
+    fireEvent.change(await screen.findByLabelText('Kind'), { target: { value: 'ghost' } });
+    fireEvent.change(screen.getByLabelText('Status'), { target: { value: 'done' } });
+    fireEvent.change(screen.getByLabelText('From day'), { target: { value: '2026-12-19' } });
+    fireEvent.change(screen.getByLabelText('To day'), { target: { value: '2026-12-20' } });
+    fireEvent.change(screen.getByLabelText('Player id'), { target: { value: 'RA-TEST' } });
+    fireEvent.click(screen.getByRole('button', { name: 'Apply' }));
+    expect(screen.getByRole('alert').textContent).toContain('player id');
+    fireEvent.change(screen.getByLabelText('Player id'), { target: { value: ` ${ID} ` } });
+    fireEvent.click(screen.getByRole('button', { name: 'Apply' }));
+    await vi.waitFor(() =>
+      expect(calls('admin_duels').at(-1)).toEqual({
+        ...NO_FILTER,
+        p_kind: 'ghost',
+        p_status: 'done',
+        p_player: ID,
+        p_from: '2026-12-18T18:30:00.000Z',
+        p_to: '2026-12-20T18:30:00.000Z',
+        p_before_at: null,
+        p_before_id: null,
+      }),
+    );
+    expect(calls('admin_duels').every((a) => a?.p_player !== 'RA-TEST')).toBe(true);
+  });
+
+  it('opens a duel from the list and comes back without loading the list again', async () => {
+    answers.admin_duels = () => [duelRow(1, { id: DUEL })];
+    answers.admin_duel = () => DUEL_ANSWER;
+    render(<Duels />);
+    fireEvent.click(await screen.findByRole('button', { name: `Open duel ${DUEL}` }));
+    expect(await screen.findByRole('figure', { name: 'Reps over the duel' })).toBeTruthy();
+    fireEvent.click(screen.getByRole('button', { name: 'Back' }));
+    expect(screen.getByRole('button', { name: `Open duel ${DUEL}` })).toBeTruthy();
+    expect(calls('admin_duels')).toHaveLength(1);
+  });
+});
+
+describe('Right now', () => {
+  const tick = (ms: number) => act(async () => void (await vi.advanceTimersByTimeAsync(ms)));
+  let visible = 'visible';
+  const show = (state: string) =>
+    act(async () => {
+      visible = state;
+      document.dispatchEvent(new Event('visibilitychange'));
+      await vi.advanceTimersByTimeAsync(0);
+    });
+  const open = { code: 'ABC234', from: ID, to: null, createdAt: at(0), expiresAt: at(0), duelId: null, near: false };
+  const queued = (name: string | null, isBot: boolean) => ({ player: B, name, rankIndex: 3, joinedAt: at(0), seenAt: at(0), isBot, botOk: false });
+
+  beforeEach(() => {
+    visible = 'visible';
+    vi.useFakeTimers();
+    vi.spyOn(document, 'visibilityState', 'get').mockImplementation(() => visible as DocumentVisibilityState);
+  });
+  afterEach(() => vi.useRealTimers());
+
+  it('asks every 10 s while the page is visible, keeps the last data on an error, and stops on unmount', async () => {
+    let n = 0;
+    answers.admin_live_lobby = () => {
+      n++;
+      if (n === 2) return Promise.reject(new Error('lobby failed'));
+      return { challenges: [open], queue: [queued(null, false), queued('Robo', true)] };
+    };
+    const view = render(<Duels />);
+    await tick(0);
+    expect(screen.getByText('ABC234')).toBeTruthy();
+    expect(screen.queryByText('Robo')).toBeNull();
+    await tick(10_000);
+    expect(screen.getByRole('alert').textContent).toBe('lobby failed');
+    expect(screen.getByText('ABC234')).toBeTruthy();
+    await tick(10_000);
+    expect(n).toBe(3);
+    expect(screen.queryByRole('alert')).toBeNull();
+    await show('hidden');
+    await tick(60_000);
+    expect(n).toBe(3);
+    await show('visible');
+    expect(n).toBe(4);
+    view.unmount();
+    await tick(60_000);
+    expect(n).toBe(4);
+  });
+
+  it('never has two requests out', async () => {
+    answers.admin_live_lobby = () => new Promise(() => {});
+    render(<Duels />);
+    await tick(30_000);
+    await show('hidden');
+    await show('visible');
+    expect(calls('admin_live_lobby')).toHaveLength(1);
+  });
+
+  it('rests while a duel is open', async () => {
+    answers.admin_live_lobby = () => LOBBY;
+    answers.admin_duels = () => [duelRow(1, { id: DUEL })];
+    answers.admin_duel = () => DUEL_ANSWER;
+    render(<Duels />);
+    await tick(0);
+    fireEvent.click(screen.getByRole('button', { name: `Open duel ${DUEL}` }));
+    await tick(60_000);
+    expect(calls('admin_live_lobby')).toHaveLength(1);
+    expect(calls('admin_duel')).toHaveLength(1);
+  });
+});
+
+describe('DuelPage', () => {
+  const rows = () => within(screen.getByRole('figure', { name: 'Reps over the duel' })).getByRole('group').children;
+
+  it('draws one row per player, marks the dropped rep, and shows names and the result as text', async () => {
+    answers.admin_duel = () => DUEL_ANSWER;
+    render(<DuelPage id={DUEL} />);
+    expect(await screen.findByRole('figure', { name: 'Reps over the duel' })).toBeTruthy();
+    expect(rows()).toHaveLength(2);
+    expect(rows()[0]!.textContent).toContain('2 counted, 1 dropped');
+    expect(rows()[1]!.textContent).toContain('1 counted, 0 dropped');
+    expect(screen.queryByText(/may be wrong/)).toBeNull();
+    expect(section('Stored result').querySelector('pre')!.textContent).toContain('"reason": "reps"');
+    expect(within(section('Reps')).getAllByRole('row')).toHaveLength(5);
+    expect(document.querySelector('img')).toBeNull();
+  });
+
+  it('asks once for one opening, even when React runs effects twice', async () => {
+    answers.admin_duel = () => DUEL_ANSWER;
+    const view = render(<DuelPage id={DUEL} />, { wrapper: StrictMode });
+    await screen.findByRole('figure', { name: 'Reps over the duel' });
+    view.rerender(<DuelPage id={DUEL} />);
+    await act(async () => {});
+    expect(calls('admin_duel')).toEqual([{ p_id: DUEL }]);
+  });
+
+  it('copes with a waiting duel: no result, no reps, a player who is null', async () => {
+    answers.admin_duel = () => ({
+      duel: { ...DUEL_ANSWER.duel, status: 'waiting', result: null, starts_at: null, ends_at: null },
+      a: null,
+      b: null,
+      reps: [],
+    });
+    render(<DuelPage id={DUEL} />);
+    expect(await screen.findByText('No result.')).toBeTruthy();
+    expect(within(section('Players')).getAllByRole('row')).toHaveLength(3);
+    expect(screen.getByRole('figure', { name: 'Reps over the duel' }).textContent).toContain('No data yet');
+  });
+
+  it('copes with a cancelled duel', async () => {
+    answers.admin_duel = () => ({
+      ...DUEL_ANSWER,
+      duel: { ...DUEL_ANSWER.duel, status: 'cancelled', result: { cancelled: 'not_ready', notReady: [B] } },
+      reps: [],
+    });
+    render(<DuelPage id={DUEL} />);
+    expect((await screen.findByText(/^Cancelled: not_ready/)).textContent).toContain('Not ready: Bilal');
+  });
+
+  it('says a ghost duel has no reps for the recording, and keeps its count', async () => {
+    answers.admin_duel = () => ({
+      ...DUEL_ANSWER,
+      duel: { ...DUEL_ANSWER.duel, kind: 'ghost', result: { outcome: { [ID]: 'loss', [B]: 'win' }, counted: { [ID]: 3, [B]: 17 }, dropped: { [ID]: 0, [B]: 0 }, reason: 'reps', ranked: true } },
+      reps: [rep(ID, 1, 1000), rep(ID, 2, 2000), rep(ID, 3, 3000)],
+    });
+    render(<DuelPage id={DUEL} />);
+    expect(await screen.findByText(/reps are not stored with this duel/)).toBeTruthy();
+    expect(within(section('Players')).getByText('17')).toBeTruthy();
+    expect(rows()).toHaveLength(2);
+  });
+
+  it('copes with a payload that lacks the lists', async () => {
+    answers.admin_duel = () => ({ duel: { id: DUEL, kind: 'friend', status: 'live' } });
+    render(<DuelPage id={DUEL} />);
+    expect(await screen.findByText('No result.')).toBeTruthy();
+  });
+});
+
+describe('Duel links elsewhere', () => {
+  it('opens a duel from the player page without loading the player again', async () => {
+    answers.admin_player = () => ({ ...EMPTY_PLAYER, duels: [{ id: DUEL, kind: 'quick', status: 'done', created_at: at(0), outcome: 'win', cancelled: null }] });
+    answers.admin_duel = () => DUEL_ANSWER;
+    render(<PlayerPage id={ID} />);
+    fireEvent.click(await screen.findByRole('button', { name: `Open duel ${DUEL}` }));
+    expect(await screen.findByRole('figure', { name: 'Reps over the duel' })).toBeTruthy();
+    fireEvent.click(screen.getByRole('button', { name: 'Back' }));
+    expect(screen.getByRole('region', { name: 'Profile' })).toBeTruthy();
+    expect(calls('admin_player')).toHaveLength(1);
+  });
+
+  it('opens a duel from a knockout match', async () => {
+    answers.admin_tournaments = () => [{ ...EVENT, kind: 'bracket', round_hours: 24 }];
+    answers.admin_bracket_matches = () => [
+      { round: 1, slot: 1, a: ID, a_name: 'Asha', b: B, b_name: 'Bilal', a_seed: 1, b_seed: 2, window_ends: at(0), a_here_at: null, b_here_at: null, duel_id: DUEL, winner: ID, winner_name: 'Asha', how: 'duel' },
+    ];
+    answers.admin_duel = () => DUEL_ANSWER;
+    render(<GymsEvents />);
+    fireEvent.click(await screen.findByRole('button', { name: 'Matches' }));
+    fireEvent.click(await screen.findByRole('button', { name: `Open duel ${DUEL}` }));
+    expect(await screen.findByRole('figure', { name: 'Reps over the duel' })).toBeTruthy();
+    fireEvent.click(screen.getByRole('button', { name: 'Back' }));
+    expect(screen.getByRole('button', { name: 'Hide matches' })).toBeTruthy();
+  });
+});
+
+const CONFIG = {
+  seasonRules: [{ season: 's1', starts: '2026-12-25', ends: '2027-01-31', daily: 6, maxDays: 30 }],
+  softResetRules: [{ rank: 'GOD', sub: 1, toRank: 'BEAST', toSub: 1 }],
+  achievementRules: [{ id: 'first_set', dumbbells: 25 }],
+  seasonPrizes: [{ rank: 'ACE', dumbbells: 100 }],
+  regions: [{ code: 'MH-PUNE', kind: 'district', stateCode: 'MH', name: 'Pune' }],
+  walletConvertAllowed: [{ player: ID, name: EVIL }],
+  blockedWordCount: 403,
+};
+
+describe('Config', () => {
+  it('shows the blocked-word count only, and the rules', async () => {
+    answers.admin_config = () => ({ ...CONFIG, blockedWords: ['secretword'] });
+    render(<Config />);
+    expect((await screen.findByText(/blocked words/i, { selector: 'p' })).textContent).toContain('403');
+    expect(document.body.textContent).not.toContain('secretword');
+    for (const text of ['s1', 'first_set', 'MH-PUNE', 'Pune', EVIL]) expect(screen.getByText(text), text).toBeTruthy();
+    expect(document.querySelector('img')).toBeNull();
+  });
+});
+
+describe('Social', () => {
+  it('shows who asked, pages with the joined ids, sends no state for "all", and charts the server count', async () => {
+    const friend = (i: number) => ({ at: at(i), id: `${ID}:${i}`, low: ID, low_name: 'Asha', high: B, high_name: `Friend ${i}`, requested_by: B, accepted_at: null });
+    answers.admin_series = () => [{ ...zeroDay('2026-12-22'), friendRequests: 37 }];
+    answers.admin_friendships = (args) => (args.p_before_at === null ? Array.from({ length: 100 }, (_, i) => friend(i)) : [friend(100)]);
+    answers.admin_blocks = () => [{ at: at(0), id: `${ID}:${B}`, blocker: ID, blocker_name: EVIL, blocked: B, blocked_name: null }];
+    render(<Social />);
+    fireEvent.click(await screen.findByRole('button', { name: 'Older' }));
+    await vi.waitFor(() => expect(calls('admin_friendships')).toHaveLength(2));
+    expect(calls('admin_friendships')).toEqual([
+      { p_state: null, p_with_bots: false, p_before_at: null, p_before_id: null, p_limit: 100 },
+      { p_state: null, p_with_bots: false, p_before_at: at(99), p_before_id: `${ID}:99`, p_limit: 100 },
+    ]);
+    expect(calls('admin_blocks')).toEqual([{ p_with_bots: false, p_before_at: null, p_before_id: null, p_limit: 100 }]);
+    expect(await screen.findByText(EVIL)).toBeTruthy();
+    expect(screen.getByRole('figure', { name: /^Friend requests per day/ }).textContent).toContain('37');
+    expect(calls('admin_series')).toEqual([{ p_days: 30 }]);
+  });
+});
+
+describe('Economy', () => {
+  it('charts the server days by kind, lists the catalogue, and pages balances by offset without repeats', async () => {
+    answers.admin_series = () => [{ ...zeroDay('2026-12-22'), earned: 40, spent: 15, earnedByKind: { quest_week: 40 }, spentByKind: { buy: 15 } }];
+    answers.admin_shop_items = () => [
+      { itemId: 'paint_hair_ice', price: 300, sku: null, active: true },
+      { itemId: 'outfit_gold', price: null, sku: 'gold_pack', active: false },
+    ];
+    const wallet = (i: number) => ({ player: `p${i}`, name: `Holder ${i}`, balance: 1000 - i, last_claim_at: null });
+    // A balance changed between the pages: the last holder of the first page comes again.
+    answers.admin_wallets = (args) => (args.p_offset === 0 ? Array.from({ length: 100 }, (_, i) => wallet(i)) : [wallet(99), wallet(100)]);
+    render(<Economy />);
+    const spent = await screen.findByRole('figure', { name: /^Spent per day by kind/ });
+    expect(spent.querySelector('tbody tr:last-child')!.textContent).toContain('15');
+    expect(screen.getByRole('figure', { name: /^Earned per day by kind/ }).querySelector('tbody tr:last-child')!.textContent).toContain('40');
+    expect(await within(section('Shop catalogue')).findByText('paint_hair_ice')).toBeTruthy();
+    expect(within(section('Shop catalogue')).getByText('gold_pack')).toBeTruthy();
+    const balances = within(section('Balances'));
+    fireEvent.click(await balances.findByRole('button', { name: 'More' }));
+    expect(await balances.findByText('Holder 100')).toBeTruthy();
+    expect(balances.getAllByText('Holder 99')).toHaveLength(1);
+    expect(calls('admin_wallets')).toEqual([
+      { p_order: 'balance', p_with_bots: false, p_offset: 0, p_limit: 100 },
+      { p_order: 'balance', p_with_bots: false, p_offset: 100, p_limit: 100 },
+    ]);
+    expect(calls('admin_owned_items')).toEqual([{ p_player: null, p_with_bots: false, p_before_at: null, p_before_id: null, p_limit: 100 }]);
+    fireEvent.change(screen.getByLabelText('Kind'), { target: { value: 'buy' } });
+    await vi.waitFor(() => expect(calls('admin_wallet_entries').at(-1)).toMatchObject({ p_kind: 'buy', p_player: null }));
+  });
+});
+
+describe('Seasons', () => {
+  it('lists every rank in a fixed order, the board, and the results of the season picked', async () => {
+    answers.admin_seasons = () => [{ id: 's1', startsAt: at(0), endsAt: at(0), closedAt: null, players: 2, prizesPaid: 300 }];
+    answers.admin_rank_distribution = () => [{ rank: 'GOD', players: 1 }, { rank: 'ROOKIE', players: 4 }];
+    answers.admin_ranked_board = () => [{ player: ID, name: EVIL, rank_index: 4, ranked_games: 9, state: { rank: 'ACE', sub: 2, stars: 1 }, updated_at: at(0) }];
+    answers.admin_season_results = () => [{ player: B, name: 'Bilal', high: { rank: 'PRO', sub: 1, stars: 0 }, position: null, prize: 100 }];
+    render(<Seasons />);
+    const dist = await screen.findByRole('region', { name: /^Rank distribution/ });
+    const ranks = (await within(dist).findAllByRole('row')).slice(1).map((r) => r.firstChild!.textContent);
+    expect(ranks).toEqual(['ROOKIE', 'ACE', 'PRO', 'BEAST', 'PRIME', 'GOD']);
+    expect(await screen.findByText('ACE II ★1')).toBeTruthy();
+    expect(calls('admin_season_results')).toEqual([]);
+    fireEvent.click(screen.getByRole('button', { name: 'Results of s1' }));
+    expect(await screen.findByText('Bilal')).toBeTruthy();
+    expect(calls('admin_season_results')).toEqual([{ p_season: 's1', p_with_bots: false, p_offset: 0, p_limit: 100 }]);
+  });
+});
+
+describe('Ghosts', () => {
+  it('shows the opt-in count and the runs', async () => {
+    answers.admin_ghost_optins = () => 7;
+    answers.admin_ghost_runs = () => [{ at: at(0), id: 'g', owner: ID, name: EVIL, rank_index: 4, reps: 22 }];
+    render(<Ghosts />);
+    expect((await screen.findByText(/share their runs/)).textContent).toContain('7');
+    expect(await screen.findByText('22')).toBeTruthy();
+    expect(calls('admin_ghost_runs')).toEqual([{ p_with_bots: false, p_before_at: null, p_before_id: null, p_limit: 100 }]);
+  });
 });

@@ -1,4 +1,4 @@
-import { useState, type ReactNode } from 'react';
+import { useState } from 'react';
 
 import { Bars } from '../charts/Bars';
 import { Timeline } from '../charts/Timeline';
@@ -6,7 +6,8 @@ import { fmtTime, istDay, rankLabel } from '../lib/format';
 import { useLoad } from '../lib/useLoad';
 import { rpc } from '../supabase';
 import { countByDay, daySeries, today } from './days';
-import { ActionMessage, Card, DANGER, DataTable, Field, GHOST, INPUT, LoadState, Long, Mono, Muted, Pill, PRIMARY, Problem } from './ui';
+import { DuelHost, DuelLink } from './DuelPage';
+import { ActionMessage, Card, DANGER, DataTable, Facts, Field, GHOST, INPUT, Json, LoadState, Long, Mono, Muted, Pill, PRIMARY, Problem } from './ui';
 import { useAction } from './useAction';
 
 /**
@@ -61,23 +62,6 @@ const PAGE = 100;
 
 const when = (t: string | null | undefined) => <Mono>{fmtTime(t)}</Mono>;
 
-function Json({ value }: { value: unknown }) {
-  return <pre className="font-mono-code max-h-64 overflow-auto rounded-lg bg-(--bg-obsidian) p-3 text-xs">{JSON.stringify(value, null, 2)}</pre>;
-}
-
-function Facts({ items }: { items: [string, ReactNode][] }) {
-  return (
-    <dl className="grid grid-cols-2 gap-3 text-sm md:grid-cols-4">
-      {items.map(([label, value]) => (
-        <div key={label} className="min-w-0">
-          <dt className="text-xs text-(--ink-muted)">{label}</dt>
-          <dd className="wrap-anywhere">{value}</dd>
-        </div>
-      ))}
-    </dl>
-  );
-}
-
 export function PlayerPage(props: { id: string; onClose?: () => void; onChanged?: () => void }) {
   // Keyed, so that what was typed for one player is never sent for another.
   return <PlayerView key={props.id} {...props} />;
@@ -94,216 +78,220 @@ function PlayerView({ id, onClose, onChanged }: { id: string; onClose?: () => vo
   const hasProfile = p !== null && p.profile === undefined;
 
   return (
-    <div className="space-y-4">
-      {onClose && (
-        <button type="button" className={GHOST} onClick={onClose}>
-          Back to the list
-        </button>
-      )}
-      <LoadState data={p} error={error} />
-      {error && (
-        <button type="button" className={GHOST} onClick={reload}>
-          Try again
-        </button>
-      )}
-      {p && (
+    <DuelHost>
+      {(openDuel) => (
         <>
-          <div className="flex flex-wrap items-center gap-2">
-            <h3 className="text-xl wrap-anywhere">{p.name || p.shortCode || 'No profile'}</h3>
-            {p.shortCode ? <Mono>{p.shortCode}</Mono> : null}
-            {p.isBot ? <Pill>bot</Pill> : null}
-            {p.banned ? <Pill tone="bad">banned</Pill> : null}
-          </div>
-          {p.banned ? (
-            <Problem>
-              Banned {fmtTime(p.banned)}: {p.banReason ?? 'no reason recorded'}
-            </Problem>
-          ) : null}
+          {onClose && (
+            <button type="button" className={GHOST} onClick={onClose}>
+              Back to the list
+            </button>
+          )}
+          <LoadState data={p} error={error} />
+          {error && (
+            <button type="button" className={GHOST} onClick={reload}>
+              Try again
+            </button>
+          )}
+          {p && (
+            <>
+              <div className="flex flex-wrap items-center gap-2">
+                <h3 className="text-xl wrap-anywhere">{p.name || p.shortCode || 'No profile'}</h3>
+                {p.shortCode ? <Mono>{p.shortCode}</Mono> : null}
+                {p.isBot ? <Pill>bot</Pill> : null}
+                {p.banned ? <Pill tone="bad">banned</Pill> : null}
+              </div>
+              {p.banned ? (
+                <Problem>
+                  Banned {fmtTime(p.banned)}: {p.banReason ?? 'no reason recorded'}
+                </Problem>
+              ) : null}
 
-          <Card title="Profile">
-            {!hasProfile && <Muted>This account never made a profile.</Muted>}
-            <Facts
-              items={[
-                ['Player id', <span key="id" className="font-mono-code text-xs">{p.id}</span>],
-                ['Email', p.email ?? '—'],
-                ['Name passed the word check', p.nameOk === undefined ? '—' : p.nameOk ? 'yes' : 'no'],
-                ['State / district', [p.state, p.district].filter(Boolean).join(' / ') || '—'],
-                ['Born', p.birthYear ?? '—'],
-                ['Gender', p.gender ?? '—'],
-                ['Height', p.heightCm ? `${p.heightCm} cm` : '—'],
-                ['Home gym', p.gym?.name ?? 'none'],
-              ]}
-            />
-          </Card>
+              <Card title="Profile">
+                {!hasProfile && <Muted>This account never made a profile.</Muted>}
+                <Facts
+                  items={[
+                    ['Player id', <span key="id" className="font-mono-code text-xs">{p.id}</span>],
+                    ['Email', p.email ?? '—'],
+                    ['Name passed the word check', p.nameOk === undefined ? '—' : p.nameOk ? 'yes' : 'no'],
+                    ['State / district', [p.state, p.district].filter(Boolean).join(' / ') || '—'],
+                    ['Born', p.birthYear ?? '—'],
+                    ['Gender', p.gender ?? '—'],
+                    ['Height', p.heightCm ? `${p.heightCm} cm` : '—'],
+                    ['Home gym', p.gym?.name ?? 'none'],
+                  ]}
+                />
+              </Card>
 
-          <Card title="Activity">
-            <Facts
-              items={[
-                ['First sign-in', when(p.firstSignInAt)],
-                ['Last sign-in', when(p.lastSignInAt)],
-                ['Last seen', when(p.lastSeenAt)],
-                ['Near me', p.nearMe ? `On, last update ${fmtTime(p.nearAt)}` : 'Off'],
-              ]}
-            />
-          </Card>
+              <Card title="Activity">
+                <Facts
+                  items={[
+                    ['First sign-in', when(p.firstSignInAt)],
+                    ['Last sign-in', when(p.lastSignInAt)],
+                    ['Last seen', when(p.lastSeenAt)],
+                    ['Near me', p.nearMe ? `On, last update ${fmtTime(p.nearAt)}` : 'Off'],
+                  ]}
+                />
+              </Card>
 
-          {hasProfile ? <Moderation player={p} onDone={changed} /> : <Muted>No ban or grant: both need a profile.</Muted>}
+              {hasProfile ? <Moderation player={p} onDone={changed} /> : <Muted>No ban or grant: both need a profile.</Muted>}
 
-          <Card title="Rank">
-            {p.ranked ? (
-              <>
-                <p className="text-sm">{rankLabel(p.ranked)}</p>
-                <Json value={p.ranked} />
-              </>
-            ) : (
-              <Muted>Not ranked.</Muted>
-            )}
-          </Card>
+              <Card title="Rank">
+                {p.ranked ? (
+                  <>
+                    <p className="text-sm">{rankLabel(p.ranked)}</p>
+                    <Json value={p.ranked} />
+                  </>
+                ) : (
+                  <Muted>Not ranked.</Muted>
+                )}
+              </Card>
 
-          <Card title="Dumbbell ledger">
-            <p className="text-sm">
-              Balance <b className="font-mono-code">{p.wallet?.balance ?? 0}</b>, last claim {when(p.wallet?.lastClaimAt)}
-            </p>
-            <Ledger key={version} player={p.id} />
-          </Card>
+              <Card title="Dumbbell ledger">
+                <p className="text-sm">
+                  Balance <b className="font-mono-code">{p.wallet?.balance ?? 0}</b>, last claim {when(p.wallet?.lastClaimAt)}
+                </p>
+                <Ledger key={version} player={p.id} />
+              </Card>
 
-          <Card title="Owned items">
-            <DataTable
-              rows={p.ownedItems ?? []}
-              columns={[
-                ['Item', (x) => x.itemId],
-                ['From', (x) => x.source],
-                ['When', (x) => when(x.createdAt)],
-              ]}
-              empty="No items."
-            />
-          </Card>
+              <Card title="Owned items">
+                <DataTable
+                  rows={p.ownedItems ?? []}
+                  columns={[
+                    ['Item', (x) => x.itemId],
+                    ['From', (x) => x.source],
+                    ['When', (x) => when(x.createdAt)],
+                  ]}
+                  empty="No items."
+                />
+              </Card>
 
-          <Card title="Purchases">
-            <DataTable
-              rows={p.purchases ?? []}
-              columns={[
-                ['Product', (x) => x.product],
-                ['Order', (x) => <Mono>{x.orderId ?? '—'}</Mono>],
-                ['State', (x) => x.state],
-                ['When', (x) => when(x.createdAt)],
-                ['Renews / ends', (x) => (x.expiresAt ? when(x.expiresAt) : '')],
-              ]}
-              empty="No purchases."
-              cap={CAP}
-            />
-          </Card>
+              <Card title="Purchases">
+                <DataTable
+                  rows={p.purchases ?? []}
+                  columns={[
+                    ['Product', (x) => x.product],
+                    ['Order', (x) => <Mono>{x.orderId ?? '—'}</Mono>],
+                    ['State', (x) => x.state],
+                    ['When', (x) => when(x.createdAt)],
+                    ['Renews / ends', (x) => (x.expiresAt ? when(x.expiresAt) : '')],
+                  ]}
+                  empty="No purchases."
+                  cap={CAP}
+                />
+              </Card>
 
-          <Card title="Grants">
-            <DataTable
-              rows={p.grants ?? []}
-              columns={[
-                ['Source', (g) => g.source],
-                ['Dumbbells', (g) => g.coins],
-                ['Item', (g) => g.item ?? ''],
-                ['Note', (g) => <Long>{g.note}</Long>],
-                ['When', (g) => when(g.createdAt)],
-              ]}
-              empty="No grants."
-              cap={CAP}
-            />
-          </Card>
+              <Card title="Grants">
+                <DataTable
+                  rows={p.grants ?? []}
+                  columns={[
+                    ['Source', (g) => g.source],
+                    ['Dumbbells', (g) => g.coins],
+                    ['Item', (g) => g.item ?? ''],
+                    ['Note', (g) => <Long>{g.note}</Long>],
+                    ['When', (g) => when(g.createdAt)],
+                  ]}
+                  empty="No grants."
+                  cap={CAP}
+                />
+              </Card>
 
-          <Card title="Friends">
-            <DataTable
-              rows={p.friends ?? []}
-              columns={[
-                ['Player', (f) => f.name || f.other],
-                ['State', (f) => f.state],
-                ['Asked by', (f) => (f.requestedByMe ? 'them' : 'the other')],
-                ['Asked', (f) => when(f.createdAt)],
-                ['Accepted', (f) => when(f.acceptedAt)],
-              ]}
-              empty="No friends or requests."
-              cap={CAP}
-            />
-          </Card>
+              <Card title="Friends">
+                <DataTable
+                  rows={p.friends ?? []}
+                  columns={[
+                    ['Player', (f) => f.name || f.other],
+                    ['State', (f) => f.state],
+                    ['Asked by', (f) => (f.requestedByMe ? 'them' : 'the other')],
+                    ['Asked', (f) => when(f.createdAt)],
+                    ['Accepted', (f) => when(f.acceptedAt)],
+                  ]}
+                  empty="No friends or requests."
+                  cap={CAP}
+                />
+              </Card>
 
-          <Blocks title="Blocks they made" rows={p.blocks?.made ?? []} empty="They block no one." />
-          <Blocks title="Blocks against them" rows={p.blocks?.received ?? []} empty="No one blocks them." />
+              <Blocks title="Blocks they made" rows={p.blocks?.made ?? []} empty="They block no one." />
+              <Blocks title="Blocks against them" rows={p.blocks?.received ?? []} empty="No one blocks them." />
 
-          <Card title="Duels">
-            <DataTable
-              rows={p.duels ?? []}
-              columns={[
-                ['When', (d) => when(d.created_at)],
-                ['Kind', (d) => d.kind],
-                ['Status', (d) => d.status],
-                ['Result', (d) => d.outcome ?? (d.cancelled ? `cancelled (${d.cancelled})` : '')],
-                ['Duel id', (d) => <Mono>{d.id}</Mono>],
-              ]}
-              empty="No duels."
-              cap={DUEL_CAP}
-            />
-          </Card>
+              <Card title="Duels">
+                <DataTable
+                  rows={p.duels ?? []}
+                  columns={[
+                    ['When', (d) => when(d.created_at)],
+                    ['Kind', (d) => d.kind],
+                    ['Status', (d) => d.status],
+                    ['Result', (d) => d.outcome ?? (d.cancelled ? `cancelled (${d.cancelled})` : '')],
+                    ['Duel', (d) => <DuelLink id={d.id} onOpen={openDuel} />],
+                  ]}
+                  empty="No duels."
+                  cap={DUEL_CAP}
+                />
+              </Card>
 
-          <Reports title="Reports they made" who="About" rows={p.reportsBy ?? []} empty="No reports made." />
-          <Reports title="Reports about them" who="From" rows={p.reportsAgainst ?? []} empty="No reports about them." />
+              <Reports title="Reports they made" who="About" rows={p.reportsBy ?? []} empty="No reports made." />
+              <Reports title="Reports about them" who="From" rows={p.reportsAgainst ?? []} empty="No reports about them." />
 
-          <Card title="Bug reports">
-            <DataTable
-              rows={p.bugReports ?? []}
-              columns={[
-                ['When', (b) => when(b.createdAt)],
-                ['Kind', (b) => b.kind],
-                ['Message', (b) => <Long>{b.message}</Long>],
-                ['Resolved', (b) => (b.resolvedAt ? when(b.resolvedAt) : 'open')],
-              ]}
-              empty="No bug reports."
-              cap={CAP}
-            />
-          </Card>
+              <Card title="Bug reports">
+                <DataTable
+                  rows={p.bugReports ?? []}
+                  columns={[
+                    ['When', (b) => when(b.createdAt)],
+                    ['Kind', (b) => b.kind],
+                    ['Message', (b) => <Long>{b.message}</Long>],
+                    ['Resolved', (b) => (b.resolvedAt ? when(b.resolvedAt) : 'open')],
+                  ]}
+                  empty="No bug reports."
+                  cap={CAP}
+                />
+              </Card>
 
-          <Card title="Season results">
-            <DataTable
-              rows={p.seasons ?? []}
-              columns={[
-                ['Season', (s) => s.season],
-                ['Position', (s) => s.position ?? '—'],
-                ['Prize', (s) => s.prize ?? 0],
-                ['Highest rank', (s) => <Json value={s.high} />],
-              ]}
-              empty="No season results."
-              cap={CAP}
-            />
-          </Card>
+              <Card title="Season results">
+                <DataTable
+                  rows={p.seasons ?? []}
+                  columns={[
+                    ['Season', (s) => s.season],
+                    ['Position', (s) => s.position ?? '—'],
+                    ['Prize', (s) => s.prize ?? 0],
+                    ['Highest rank', (s) => <Json value={s.high} />],
+                  ]}
+                  empty="No season results."
+                  cap={CAP}
+                />
+              </Card>
 
-          <Card title="Ghost runs">
-            <DataTable
-              rows={p.ghostRuns ?? []}
-              columns={[
-                ['When', (g) => when(g.createdAt)],
-                ['Rank index', (g) => g.rankIndex],
-                ['Reps', (g) => g.reps],
-              ]}
-              empty="No ghost runs."
-              cap={GHOST_CAP}
-            />
-          </Card>
+              <Card title="Ghost runs">
+                <DataTable
+                  rows={p.ghostRuns ?? []}
+                  columns={[
+                    ['When', (g) => when(g.createdAt)],
+                    ['Rank index', (g) => g.rankIndex],
+                    ['Reps', (g) => g.reps],
+                  ]}
+                  empty="No ghost runs."
+                  cap={GHOST_CAP}
+                />
+              </Card>
 
-          <Card title="Events">
-            <DataTable
-              rows={p.events ?? []}
-              columns={[
-                ['Joined', (e) => when(e.joinedAt)],
-                ['Event id', (e) => <Mono>{e.tournamentId}</Mono>],
-                ['Wins', (e) => e.wins ?? '—'],
-                ['Place', (e) => e.place ?? '—'],
-              ]}
-              empty="No events."
-              cap={CAP}
-            />
-          </Card>
+              <Card title="Events">
+                <DataTable
+                  rows={p.events ?? []}
+                  columns={[
+                    ['Joined', (e) => when(e.joinedAt)],
+                    ['Event id', (e) => <Mono>{e.tournamentId}</Mono>],
+                    ['Wins', (e) => e.wins ?? '—'],
+                    ['Place', (e) => e.place ?? '—'],
+                  ]}
+                  empty="No events."
+                  cap={CAP}
+                />
+              </Card>
 
-          <PlayerTimeline key={`timeline-${version}`} player={p.id} />
+              <PlayerTimeline key={`timeline-${version}`} player={p.id} />
+            </>
+          )}
         </>
       )}
-    </div>
+    </DuelHost>
   );
 }
 

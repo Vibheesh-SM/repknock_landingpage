@@ -5,6 +5,7 @@ import { fmtTime, isoToLocal, localToIso, parsePin, parsePrizes, pinText, prizes
 import { STATES } from '../lib/states';
 import { useLoad } from '../lib/useLoad';
 import { rpc } from '../supabase';
+import { DuelHost, DuelLink } from './DuelPage';
 import { ActionMessage, Card, DataTable, Field, GHOST, INPUT, LoadState, Long, Mono, Muted, Pill, PRIMARY } from './ui';
 import { useAction } from './useAction';
 
@@ -18,10 +19,14 @@ const NEW_GYM: GymDraft = { id: null, name: '', address: '', city: '', state: 'M
 export function GymsEvents() {
   const gyms = useLoad(() => rpc<Gym[]>('admin_gyms'), []);
   return (
-    <div className="space-y-4">
-      <Gyms gyms={gyms} />
-      <Events gyms={gyms.data ?? []} />
-    </div>
+    <DuelHost>
+      {(openDuel) => (
+        <>
+          <Gyms gyms={gyms} />
+          <Events gyms={gyms.data ?? []} openDuel={openDuel} />
+        </>
+      )}
+    </DuelHost>
   );
 }
 
@@ -265,7 +270,7 @@ function statusOf(t: Tournament): string {
 }
 
 /** Ranked duel wins during the window. Prizes are dumbbells and Shop items, paid after the end. */
-function Events({ gyms }: { gyms: Gym[] }) {
+function Events({ gyms, openDuel }: { gyms: Gym[]; openDuel: (id: string) => void }) {
   const { data, error, reload } = useLoad(() => rpc<Tournament[]>('admin_tournaments'), []);
   const [draft, setDraft] = useState<EventDraft | null>(null);
   const [board, setBoard] = useState<string | null>(null);
@@ -457,7 +462,7 @@ function Events({ gyms }: { gyms: Gym[] }) {
         )}
       </Card>
       {board && <Standings id={board} />}
-      {matches && <Matches id={matches} />}
+      {matches && <Matches id={matches} openDuel={openDuel} />}
     </>
   );
 }
@@ -497,9 +502,10 @@ type Match = {
   window_ends: string | null;
   winner_name: string | null;
   how: string | null;
+  duel_id: string | null;
 };
 
-function Matches({ id }: { id: string }) {
+function Matches({ id, openDuel }: { id: string; openDuel: (id: string) => void }) {
   const { data, error } = useLoad(() => rpc<Match[]>('admin_bracket_matches', { p_tournament: id }), [id]);
   return (
     <Card title="Knockout matches">
@@ -521,6 +527,7 @@ function Matches({ id }: { id: string }) {
             ['Window ends', (m) => <Mono>{fmtTime(m.window_ends)}</Mono>],
             ['Winner', (m) => m.winner_name ?? '—'],
             ['How', (m) => m.how ?? ''],
+            ['Duel', (m) => (m.duel_id ? <DuelLink id={m.duel_id} onOpen={openDuel} /> : '—')],
           ]}
           empty="No matches yet."
         />

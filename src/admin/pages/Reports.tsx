@@ -1,11 +1,11 @@
 import { useState } from 'react';
 
 import { Bars } from '../charts/Bars';
-import { fmtTime, istDay } from '../lib/format';
+import { fmtTime } from '../lib/format';
 import { useLoad } from '../lib/useLoad';
 import { rpc } from '../supabase';
-import { countByDay, daySeries, today } from './days';
-import { ActionMessage, Card, DataTable, GHOST, LoadState, Long, Mono, Muted, Pill } from './ui';
+import { daySeries, today } from './days';
+import { ActionMessage, Card, DataTable, GHOST, LoadState, Long, Mono, Pill } from './ui';
 import { useAction } from './useAction';
 
 type Report = {
@@ -31,6 +31,7 @@ export function Reports() {
   const [all, setAll] = useState(false);
   const { data, error, reload } = useLoad(() => rpc<Report[]>('admin_reports', { p_open_only: !all, p_limit: LIMIT }), [all]);
   const { busy, msg, run } = useAction();
+  const series = useLoad(() => rpc<{ day: string; reports: number }[]>('admin_series', { p_days: 30 }), []);
   // Ids resolved here: they stay off even if a reload still lists them as open.
   const [sent, setSent] = useState<ReadonlySet<number>>(new Set());
 
@@ -43,39 +44,42 @@ export function Reports() {
       reload();
     });
   };
-  const perDay = countByDay(
-    data ?? [],
-    (r) => r.created_at,
-    () => 'reports',
-  );
-
-  const days = daySeries(perDay, ['reports'], 30, today());
-  // Newest first and capped: if the oldest listed is inside the chart, earlier days may be missing some.
-  const oldest = istDay(data?.at(-1)?.created_at ?? '');
-  const cut = (data?.length ?? 0) >= LIMIT && oldest !== null && oldest >= days[0]!.day;
-
   return (
     <div className="space-y-4">
       <div className="flex flex-wrap items-center gap-3">
         <label className="flex items-center gap-2 text-sm">
           <input type="checkbox" checked={all} onChange={(e) => setAll(e.target.checked)} /> Show resolved too
         </label>
-        <button type="button" className={GHOST} onClick={reload}>
+        <button
+          type="button"
+          className={GHOST}
+          onClick={() => {
+            reload();
+            series.reload();
+          }}
+        >
           Refresh
         </button>
       </div>
       <ActionMessage msg={msg} />
       <LoadState data={data} error={error} />
+      <LoadState data={series.data} error={series.error} />
+      {series.data && (
+        <div>
+          <Bars
+            title="Reports per day, last 30 days (bots left out)"
+            keys={['reports']}
+            data={daySeries(
+              series.data.map((d) => ({ day: d.day, values: { reports: d.reports } })),
+              ['reports'],
+              30,
+              series.data.at(-1)?.day ?? today(),
+            )}
+          />
+        </div>
+      )}
       {data && (
         <>
-          <div>
-            <Bars
-              title={`${all ? 'Reports' : 'Open reports'} per day, last 30 days`}
-              keys={['reports']}
-              data={days}
-            />
-          </div>
-          {cut && <Muted>The chart counts only the reports listed below, so it may undercount earlier days.</Muted>}
           <Card title="Reports">
             <DataTable
               rows={data}

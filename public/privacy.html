@@ -1,0 +1,177 @@
+<!doctype html>
+<html lang="en">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<title>Privacy policy · RepKnock</title>
+<meta name="description" content="How RepKnock handles your data: the camera is processed on your phone, online play is optional with Google sign-in, no ads, no analytics of our own.">
+<link rel="icon" type="image/png" href="logo.png">
+<!--
+  Self-contained: no external fonts, scripts, trackers or embeds. The Barlow Condensed files in
+  fonts/ are OFL-licensed (fonts/OFL.txt).
+-->
+<style>
+  @font-face { font-family: "Barlow Condensed"; font-style: italic; font-weight: 700; font-display: swap; src: url("fonts/BarlowCondensed_700Bold_Italic.ttf") format("truetype"); }
+  @font-face { font-family: "Barlow Condensed"; font-style: italic; font-weight: 600; font-display: swap; src: url("fonts/BarlowCondensed_600SemiBold_Italic.ttf") format("truetype"); }
+  :root {
+    --page-top: #1D1A1E; --page-bottom: #0D0C0E; --surface: #1B181C; --surface-alt: #29252A;
+    --border: rgba(255,255,255,.08); --text: #F6F2EE; --secondary: #BDB5AF; --muted: #8A827D;
+    --ember: #FF5A1F; --ember-light: #FF7A3D; --ember-text: #FF8C52; --ember-soft: #341A0E;
+    --display: "Barlow Condensed", "Roboto Condensed", "Arial Narrow", sans-serif;
+    --body: system-ui, -apple-system, "Segoe UI", Roboto, "Noto Sans", sans-serif;
+  }
+  * { box-sizing: border-box; }
+  html { background: var(--page-bottom); }
+  body {
+    margin: 0; color: var(--text); font: 17px/1.65 var(--body);
+    background:
+      radial-gradient(ellipse 70% 40% at 50% 0%, rgba(255,90,31,.16), transparent 70%),
+      linear-gradient(180deg, var(--page-top), var(--page-bottom) 60%) fixed;
+    min-height: 100vh;
+  }
+  a { color: var(--ember-text); text-underline-offset: 3px; }
+  a:hover { color: var(--ember-light); }
+  a:focus-visible { outline: 2px solid var(--ember-light); outline-offset: 3px; border-radius: 2px; }
+  .bar { height: 4px; background: linear-gradient(90deg, #FF8A3D, #EE4810); box-shadow: 0 0 18px rgba(255,90,31,.55); }
+  header.top { max-width: 760px; margin: 0 auto; padding: 22px 24px 0; display: flex; align-items: center; gap: 14px; }
+  header.top a.brand { display: flex; align-items: center; gap: 12px; text-decoration: none; color: var(--text); }
+  header.top img { width: 44px; height: 44px; }
+  .wordmark { font: italic 700 26px/1 var(--display); letter-spacing: .04em; text-transform: uppercase; }
+  .wordmark span { color: var(--ember); }
+  main { max-width: 760px; margin: 0 auto; padding: 28px 24px 64px; }
+  h1, h2 { font-family: var(--display); font-style: italic; font-weight: 700; text-transform: uppercase; letter-spacing: .02em; line-height: 1.05; }
+  h1 { font-size: clamp(44px, 9vw, 72px); margin: 8px 0 6px; }
+  h1 .slash { display: inline-block; width: .5em; height: .16em; margin-right: .18em; vertical-align: .2em; background: var(--ember); transform: skewX(-20deg); box-shadow: 0 0 14px rgba(255,90,31,.6); }
+  h2 { font-size: 30px; margin: 44px 0 10px; color: var(--text); }
+  h2::before { content: ""; display: inline-block; width: 6px; height: .75em; margin-right: 12px; background: var(--ember); transform: skewX(-12deg); vertical-align: -.02em; }
+  p, li { color: var(--secondary); }
+  strong { color: var(--text); }
+  .meta { color: var(--muted); font-size: 15px; margin: 0; }
+  .summary {
+    margin: 28px 0 8px; padding: 22px 24px; border-radius: 20px; border: 1px solid var(--border);
+    background: linear-gradient(160deg, #2D282E, #161417);
+  }
+  .summary h2 { margin-top: 0; font-size: 24px; }
+  .summary ul { margin: 0; padding-left: 0; list-style: none; }
+  .summary li { position: relative; padding-left: 26px; margin: 8px 0; color: var(--text); }
+  .summary li::before { content: ""; position: absolute; left: 2px; top: .62em; width: 12px; height: 4px; background: var(--ember); transform: skewX(-20deg); }
+  table { width: 100%; border-collapse: collapse; margin: 14px 0; font-size: 15px; }
+  th, td { text-align: left; vertical-align: top; padding: 10px 12px; border-bottom: 1px solid var(--border); }
+  th { font-family: var(--display); font-style: italic; font-weight: 600; font-size: 17px; text-transform: uppercase; letter-spacing: .03em; color: var(--ember-text); }
+  td { color: var(--secondary); }
+  td:first-child { color: var(--text); }
+  .placeholder { background: var(--ember); color: #1C0B02; padding: 0 6px; border-radius: 4px; font-weight: 700; }
+  footer { max-width: 760px; margin: 0 auto; padding: 22px 24px 40px; border-top: 1px solid var(--border); color: var(--muted); font-size: 14px; }
+  footer a { color: var(--secondary); }
+  @media (max-width: 560px) { body { font-size: 16px; } th, td { padding: 8px 6px; } }
+</style>
+</head>
+<body>
+<div class="bar" aria-hidden="true"></div>
+<header class="top">
+  <a class="brand" href="index.html"><img src="logo.png" alt="" width="44" height="44"><span class="wordmark">Rep<span>Knock</span></span></a>
+</header>
+
+<main>
+  <h1><span class="slash" aria-hidden="true"></span>Privacy policy</h1>
+  <p class="meta">Last updated: 23 December 2026 · Applies to the RepKnock app for Android</p>
+
+  <section class="summary" aria-labelledby="short">
+    <h2 id="short">The short version</h2>
+    <ul>
+      <li>The camera is used only to count your reps, on your phone. No photo or video is ever saved or sent anywhere, including during online duels.</li>
+      <li>Training works without an account, and then everything stays on your phone.</li>
+      <li>Online play (duels, ranks, leaderboards, events) is optional and needs Google sign-in. Then our server keeps your player profile, rank, duel results and purchases, never images.</li>
+      <li>No ads, no advertising ID, no analytics or automatic crash reporting. We never sell or share your data.</li>
+      <li>You can delete your online account in the app at any time.</li>
+    </ul>
+  </section>
+
+  <h2 id="who">Who we are</h2>
+  <p>RepKnock is made by Shadow-46, an independent developer in India. In this policy, “we” means that developer, and “the app” means RepKnock for Android.</p>
+
+  <h2 id="camera">The camera</h2>
+  <p>RepKnock asks for the camera when you start your first workout, and tells you why before Android shows its prompt. While a workout or duel is running, a pose model on your phone looks at each camera frame and finds points such as your shoulders, elbows and hips. The app uses those points to judge each rep and to move your 3D athlete.</p>
+  <p><strong>Camera frames never leave your phone, and the app does not record or save them.</strong> Each frame is analysed in memory and thrown away. In an online duel only the time of each counted rep is sent, never images or body points.</p>
+
+  <h2 id="stored">What is stored on your phone</h2>
+  <p>The app keeps the following in its own private storage on your phone. Other apps cannot read it.</p>
+  <table>
+    <thead><tr><th scope="col">What</th><th scope="col">Why</th></tr></thead>
+    <tbody>
+      <tr><td>Your workouts: exercise, date and time, duration, counted and rejected reps, and per-rep depth and reasons</td><td>History, personal bests, streaks, the set summary and your athlete's earned muscle</td></tr>
+      <tr><td>Rewards: XP, level, achievements and quests</td><td>The game side of the app</td></tr>
+      <tr><td>Settings: your name (optional), daily goal, body weight and units (optional), sound, voice and reminder choices, and “About you” (state, district, birth year, gender, height, home gym; all optional)</td><td>Personalising the app. Body weight is used only to estimate calories on the phone</td></tr>
+      <tr><td>Your athlete: the body, face, hair, outfit and banner you choose</td><td>Showing your 3D athlete</td></tr>
+      <tr><td>A short list of recent app errors: the screen and the technical error message (the app does not put your name or account in them)</td><td>Shown in the phone report and sent only when you send that report or a bug report with phone details</td></tr>
+      <tr><td>Movement recordings, only if switched on in a hidden developer menu (off by default): body-point numbers from a workout, never images</td><td>Testing rep counting on the developer's own test phones</td></tr>
+    </tbody>
+  </table>
+
+  <h2 id="online">Online play and your account</h2>
+  <p>Duels, trophy ranks, leaderboards and events are optional. To use them you sign in with Google. Google tells us your Google account ID and email address; we do not get your password. Our server is run on Supabase in Mumbai, India. When you are signed in it stores:</p>
+  <table>
+    <thead><tr><th scope="col">What</th><th scope="col">Why</th></tr></thead>
+    <tbody>
+      <tr><td>Google account ID and email address</td><td>Signing you in; gym owners are recognised by their invited Gmail address</td></tr>
+      <tr><td>Player name, player ID, your athlete's look, banner and earned muscle sizes</td><td>Showing you to rivals and on leaderboards</td></tr>
+      <tr><td>State, district, birth year, gender, height and home gym, if you fill them in</td><td>State, district and gym leaderboards and events; the birth year keeps under-13s out of online play</td></tr>
+      <tr><td>Trophy rank and stars, duel results, and the time of each counted rep in a duel</td><td>Judging duels fairly, ranks and leaderboards</td></tr>
+      <tr><td>Your best runs (rep times only), if “Share my runs” is on</td><td>Letting other players race your past run when no live rival is free</td></tr>
+      <tr><td>When you last had the app open (to the minute)</td><td>Finding live rivals; counting how many players are online</td></tr>
+      <tr><td>Google Play purchase records: product, order ID and purchase token</td><td>Giving you what you bought, on any phone, and handling refunds</td></tr>
+      <tr><td>Your wallet: dumbbells, coins, name tokens, the items you own, and a record of each earning (which level, rank step or pass day, and its date), purchase and grant</td><td>Keeping your balance safe and the same on every phone, and making Shop purchases</td></tr>
+      <tr><td>Friends: who you added or asked, who you blocked, the names you searched for (not stored), and, only if you choose to share it, that you are online, training push-ups or squats, or in a duel right now (kept for 90 seconds)</td><td>Showing your friends list and letting accepted friends see what you are doing and challenge you. Sharing is off by default under 18, and you can turn it off in Settings, Friends</td></tr>
+      <tr><td>Near me, only if you are 18 or over and turn it on: a rough area of about 2 km around you, worked out on your phone from Android's approximate location and sent only while the Near me screen is open. It is kept for at most a day and deleted as soon as you turn Near me off</td><td>Showing you players and gyms within about 8 km, and showing you to them as a distance such as “about 3 km”, never as a place on a map. Nearby challenges only start if the other player accepts</td></tr>
+      <tr><td>Reports you make about another player (who, the reason and an optional note), and reports about you</td><td>Keeping the game safe; reviewed by the developer</td></tr>
+      <tr><td>Bug reports you send from Settings → About → Report a bug: what you typed, its kind, and, if you leave “Include phone details” on, the app version, phone model, Android version, screen size, graphics setting and recent app errors. The app shows exactly what is sent before you send it. A phone report you send from Settings holds the same details plus the graphics chip, memory and measured speed</td><td>Fixing problems. Only the developer reads them</td></tr>
+      <tr><td>Event entries and prizes, and any dumbbells or items given to you by support</td><td>Events and support</td></tr>
+    </tbody>
+  </table>
+  <p>Other players see your name, player ID, athlete, rank, region and results, and a gold name with a crown while you have Premium or the current season pass. The developer and, for their own gym only, invited gym owners can see the profiles of players in their events or gym through an admin website; every admin action is logged.</p>
+  <p>Children under 13 cannot play online: the app keeps their training on the phone only.</p>
+
+  <h2 id="payments">Payments</h2>
+  <p>Dumbbell packs, the season pass and Premium are sold through Google Play. Google handles the payment; we never see your card or bank details. We keep the purchase record listed above. Prizes in events are dumbbells and cosmetic items only, never money. Dumbbells cannot be exchanged for money or moved to another player.</p>
+
+  <h2 id="google">Google's pose library</h2>
+  <p>The pose model comes from Google's MediaPipe library. Its built-in usage-statistics logging is removed from the app, so it sends nothing to Google. Google sign-in and Google Play purchases are handled by Google under its own privacy policy (<a href="https://policies.google.com/privacy" rel="noopener">policies.google.com/privacy</a>).</p>
+
+  <h2 id="reminders">Reminders</h2>
+  <p>Workout reminders are off until you turn them on, either when the app offers them after your first finished set or in Settings; that is when Android asks your permission to show notifications. There are at most two a day. They are planned and shown entirely by your phone from what is already saved there. No push service is used. You can switch them off in Settings or in Android's settings at any time.</p>
+
+  <h2 id="voice">Voice and vibration</h2>
+  <p>Spoken counts, corrections and coaching lines are recorded voice clips inside the app or your phone's own text-to-speech voice. The microphone is never used.</p>
+
+  <h2 id="sharing">Sharing</h2>
+  <p>If you tap Share, the app draws a result or profile card on your phone, or a challenge link, and opens Android's share menu. Where it goes is your choice.</p>
+
+  <h2 id="backups">Phone backups</h2>
+  <p>If you have Android's own backup turned on, Android may include RepKnock's saved data in your personal Google backup. That backup belongs to your Google account; we cannot see it.</p>
+
+  <h2 id="none">What we don't do</h2>
+  <ul>
+    <li>No ads and no advertising ID.</li>
+    <li>No precise GPS location, no location in the background, and no contacts, microphone or photo library access. Near me uses only approximate location, only if you turn it on. Your state and district are only what you pick.</li>
+    <li>No analytics or automatic crash-reporting services. Bug reports are sent only when you send one.</li>
+    <li>No selling, renting or sharing of your data with anyone.</li>
+  </ul>
+
+  <h2 id="delete">Deleting your data</h2>
+  <p>In the app: <strong>Settings → Account → Delete account</strong> deletes your profile, rank, duels, shared runs, event entries, bug reports and purchase records from our server at once. Workouts on the phone are deleted by uninstalling RepKnock, or Android Settings → Apps → RepKnock → Storage → Clear storage. Without the app, email us from the Google account you signed in with and we delete the account within 30 days.</p>
+
+  <h2 id="children">Children</h2>
+  <p>RepKnock is meant for people aged 13 and over. Online play is refused below 13.</p>
+
+  <h2 id="changes">Changes to this policy</h2>
+  <p>If a future version handles data differently, we update this page before releasing it and change the date at the top.</p>
+
+  <h2 id="contact">Contact</h2>
+  <p>Questions about privacy: <a href="mailto:rajasanjay21@gmail.com">rajasanjay21@gmail.com</a></p>
+</main>
+
+<footer>
+  <p>RepKnock · <a href="index.html">Home</a> · <a href="privacy.html">Privacy policy</a> · <a href="terms.html">Terms of use</a> · Fonts: Barlow Condensed (<a href="fonts/OFL.txt">SIL Open Font License</a>)</p>
+</footer>
+</body>
+</html>

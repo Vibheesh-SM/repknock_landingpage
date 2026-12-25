@@ -11,6 +11,7 @@ import { DuelPage } from './DuelPage';
 import { Duels } from './Duels';
 import { Economy } from './Economy';
 import { Ghosts } from './Ghosts';
+import { Gifts } from './Gifts';
 import { GymsEvents } from './GymsEvents';
 import { Logs } from './Logs';
 import { Overview } from './Overview';
@@ -266,6 +267,46 @@ describe('PlayerPage', () => {
     expect(await screen.findByText(/^Granted/)).toBeTruthy();
     expect(calls('admin_grant')).toEqual([{ p_player: ID, p_coins: 50, p_item: null, p_reason: 'prize' }]);
     expect((screen.getByLabelText(/^Dumbbells/) as HTMLInputElement).value).toBe('');
+  });
+});
+
+describe('free VIP and gift codes', () => {
+  it('gives team VIP once, then offers only to remove it', async () => {
+    let on = false;
+    answers.admin_player = () => EMPTY_PLAYER;
+    answers.admin_vips = () => (on ? [{ player: ID, name: null, short_code: 'RA-TEST', kind: 'team', created_at: '2026-12-25T10:00:00Z', expires_at: null }] : []);
+    answers.admin_set_vip = () => void (on = true);
+    render(<PlayerPage id={ID} />);
+    fireEvent.change(await screen.findByLabelText('Reason for VIP'), { target: { value: 'our team' } });
+    const give = screen.getByRole('button', { name: 'Give VIP' });
+    act(() => {
+      give.click();
+      give.click();
+    });
+    expect(await screen.findByText('Team VIP, until removed')).toBeTruthy();
+    expect(calls('admin_set_vip')).toEqual([{ p_player: ID, p_on: true, p_reason: 'our team' }]);
+    expect(screen.queryByRole('button', { name: 'Give VIP' })).toBeNull();
+    expect((screen.getByRole('button', { name: 'Remove VIP' }) as HTMLButtonElement).disabled).toBe(true); // needs a reason
+  });
+
+  it('makes a code that lasts the whole last day in India, and ends one', async () => {
+    const code = { code: 'LAUNCH50', dumbbells: 50, coins: 0, item: null, vip_days: 0, max_uses: 100, uses: 3, expires_at: '2999-01-01T00:00:00Z', ended_at: null, note: 'launch' };
+    answers.admin_gift_codes = () => [code, { ...code, code: 'OLDCODE', ended_at: '2026-12-01T00:00:00Z' }];
+    render(<Gifts />);
+    await screen.findByText('LAUNCH50');
+    const make = screen.getByRole('button', { name: 'Make code' }) as HTMLButtonElement;
+    const fill = (label: string | RegExp, value: string) => fireEvent.change(screen.getByLabelText(label), { target: { value } });
+    fill('Days of VIP', '7');
+    fill('Last day', '2999-01-31');
+    expect(make.disabled).toBe(true); // no note yet
+    fill(/^Note/, 'prize');
+    await settle(() => make.click());
+    expect(calls('admin_create_gift_code')).toEqual([
+      { p_code: '', p_dumbbells: 0, p_coins: 0, p_item: null, p_vip_days: 7, p_max_uses: 1, p_expires_at: '2999-01-31T23:59:59+05:30', p_note: 'prize' },
+    ]);
+    expect(screen.queryByRole('button', { name: 'End OLDCODE' })).toBeNull();
+    await settle(() => screen.getByRole('button', { name: 'End LAUNCH50' }).click());
+    expect(calls('admin_end_gift_code')).toEqual([{ p_code: 'LAUNCH50' }]);
   });
 });
 

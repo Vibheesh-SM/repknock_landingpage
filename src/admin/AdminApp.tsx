@@ -7,6 +7,7 @@ import { Config } from './pages/Config';
 import { Duels } from './pages/Duels';
 import { Economy } from './pages/Economy';
 import { Ghosts } from './pages/Ghosts';
+import { Gifts } from './pages/Gifts';
 import { GymsEvents } from './pages/GymsEvents';
 import { Logs } from './pages/Logs';
 import { Overview } from './pages/Overview';
@@ -25,6 +26,7 @@ export type Tab =
   | 'Social'
   | 'Economy'
   | 'Purchases'
+  | 'Gifts & VIP'
   | 'Seasons'
   | 'Ghosts'
   | 'Reports'
@@ -50,6 +52,7 @@ const PAGES: Record<Tab, ComponentType> = {
   Social,
   Economy,
   Purchases,
+  'Gifts & VIP': Gifts,
   Seasons,
   Ghosts,
   Reports,

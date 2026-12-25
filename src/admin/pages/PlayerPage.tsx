@@ -468,8 +468,7 @@ function Moderation({ player: p, onDone }: { player: Player; onDone: () => void 
             </button>
           </div>
           <Muted>
-            Only Shop items (paints, emotes, auras, banners sold for dumbbells) can be granted. Premium and season-pass items come only with their Play
-            purchase. A grant lands in the player's server wallet at once.
+            Only Shop items (paints, emotes, auras, banners sold for dumbbells) can be granted. VIP items come only with VIP. A grant lands in the player's server wallet at once.
           </Muted>
         </>
       )}
@@ -480,7 +479,7 @@ function Moderation({ player: p, onDone }: { player: Player; onDone: () => void 
 
 type Vip = { kind: 'team' | 'code'; created_at: string; expires_at: string | null };
 
-/** Free VIP for the team: Premium without paying, until it is taken away. */
+/** Free VIP for the team: the VIP Pass without paying, until it is taken away. */
 function TeamVip({ player: p }: { player: Player }) {
   const { data, error, reload } = useLoad(() => rpc<Vip[]>('admin_vips', { p_player: p.id }), [p.id]);
   const [reason, setReason] = useState('');
@@ -505,7 +504,7 @@ function TeamVip({ player: p }: { player: Player }) {
         <>
           <Muted>
             {data.length === 0
-              ? 'No free VIP. A bought Premium or season pass is listed under Purchases.'
+              ? 'No free VIP. A bought VIP Pass is listed under Purchases.'
               : data.map((v) => (v.kind === 'team' ? 'Team VIP, until removed' : `From a gift code, until ${fmtTime(v.expires_at)}`)).join(' · ')}
           </Muted>
           <div className="flex flex-wrap items-end gap-2">
@@ -523,7 +522,7 @@ function TeamVip({ player: p }: { player: Player }) {
               </button>
             )}
           </div>
-          <Muted>Everything in Premium: gold name, crown and effects, the Premium banner and paint, and 40 dumbbells a month.</Muted>
+          <Muted>Everything in the VIP Pass: the gold look, the VIP banner and paint, free 1v1 rooms, 7 dumbbells for each workout day, and 119 dumbbells and 2 streak freezes a month.</Muted>
         </>
       )}
       <ActionMessage msg={msg} />

@@ -148,6 +148,7 @@ function PlayerView({ id, onClose, onChanged }: { id: string; onClose?: () => vo
               </Card>
 
               {hasProfile ? <Moderation player={p} onDone={changed} /> : <Muted>No ban or grant: both need a profile.</Muted>}
+              {hasProfile && !p.isBot && <TeamVip key={p.id} player={p} />}
 
               <Card title="Look and physique">
                 <div className="grid gap-3 md:grid-cols-2">
@@ -467,9 +468,61 @@ function Moderation({ player: p, onDone }: { player: Player; onDone: () => void 
             </button>
           </div>
           <Muted>
-            Only Shop items (paints, emotes, auras, banners sold for dumbbells) can be granted. Premium and season-pass items come only with their Play
-            purchase. A grant lands in the player's server wallet at once.
+            Only Shop items (paints, emotes, auras, banners sold for dumbbells) can be granted. VIP items come only with VIP. A grant lands in the player's server wallet at once.
           </Muted>
+        </>
+      )}
+      <ActionMessage msg={msg} />
+    </Card>
+  );
+}
+
+type Vip = { kind: 'team' | 'code'; created_at: string; expires_at: string | null };
+
+/** Free VIP for the team: the VIP Pass without paying, until it is taken away. */
+function TeamVip({ player: p }: { player: Player }) {
+  const { data, error, reload } = useLoad(() => rpc<Vip[]>('admin_vips', { p_player: p.id }), [p.id]);
+  const [reason, setReason] = useState('');
+  const { busy, msg, run } = useAction();
+  const who = p.name || p.shortCode;
+  const set = (on: boolean) => {
+    if (!confirm(on ? `Give ${who} free VIP until you remove it?` : `Remove free VIP from ${who}? Days from a gift code end too.`)) return;
+    void run(
+      async () => {
+        await rpc('admin_set_vip', { p_player: p.id, p_on: on, p_reason: reason });
+        setReason('');
+        reload();
+      },
+      on ? 'VIP is on. The app shows it the next time it syncs.' : 'VIP is off.',
+    );
+  };
+  const team = data?.some((v) => v.kind === 'team');
+  return (
+    <Card title="Free VIP">
+      <LoadState data={data} error={error} />
+      {data && (
+        <>
+          <Muted>
+            {data.length === 0
+              ? 'No free VIP. A bought VIP Pass is listed under Purchases.'
+              : data.map((v) => (v.kind === 'team' ? 'Team VIP, until removed' : `From a gift code, until ${fmtTime(v.expires_at)}`)).join(' · ')}
+          </Muted>
+          <div className="flex flex-wrap items-end gap-2">
+            <Field label="Reason for VIP" className="grow basis-60">
+              <input className={INPUT} value={reason} onChange={(e) => setReason(e.target.value)} placeholder="e.g. our team" />
+            </Field>
+            {!team && (
+              <button type="button" className={PRIMARY} disabled={busy || reason.trim().length < 3} onClick={() => set(true)}>
+                Give VIP
+              </button>
+            )}
+            {data.length > 0 && (
+              <button type="button" className={DANGER} disabled={busy || reason.trim().length < 3} onClick={() => set(false)}>
+                Remove VIP
+              </button>
+            )}
+          </div>
+          <Muted>Everything in the VIP Pass: the gold look, the VIP banner and paint, free 1v1 rooms, 7 dumbbells for each workout day, and 119 dumbbells and 2 streak freezes a month.</Muted>
         </>
       )}
       <ActionMessage msg={msg} />

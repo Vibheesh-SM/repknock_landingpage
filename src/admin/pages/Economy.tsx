@@ -20,7 +20,7 @@ type Item = { itemId: string; price: number | null; sku: string | null; active: 
  * Every ledger kind, in a fixed order per chart so a kind keeps its colour. The first five are the ones
  * that usually move in that direction; the rest are folded into "All others".
  */
-const EARNED = ['earn', 'quest_week', 'achievement', 'pass', 'season', 'tournament', 'paid', 'admin', 'convert', 'refund', 'buy'];
+const EARNED = ['earn', 'quest_week', 'achievement', 'pass', 'season', 'tournament', 'paid', 'admin', 'convert', 'refund', 'buy', 'gift', 'vip'];
 const SPENT = ['buy', 'refund', 'admin', 'earn', 'quest_week', 'achievement', 'pass', 'season', 'tournament', 'paid', 'convert'];
 
 export function Economy() {

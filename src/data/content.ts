@@ -32,11 +32,11 @@ export const FEATURE_CARDS: FeatureCardSpec[] = [
     lines: [
       {
         label: 'Verified reps',
-        detail: 'Tracks 90° depth, cadence, and daily goals.',
+        detail: 'Tracks 90° depth, cadence, and your daily streak.',
       },
       {
-        label: 'Streak shields',
-        detail: 'Protects unbroken streaks across milestone weeks.',
+        label: 'Streak freezes',
+        detail: 'Save your streak on a day you miss.',
       },
     ],
   },
@@ -80,7 +80,7 @@ export const FEATURE_CARDS: FeatureCardSpec[] = [
     lines: [
       {
         label: 'Arcade lobby',
-        detail: 'Coins, diamonds, streak flame, and room cards.',
+        detail: 'Coins, dumbbells, streak flame, and room cards.',
       },
       {
         label: 'Avatar cheer-ups',

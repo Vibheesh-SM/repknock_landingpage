@@ -9,12 +9,12 @@ const FAQS = [
     a: 'Our on-device pose model tracks shoulder, elbow, and wrist angles at 60 FPS and only counts a rep after a full 90° bend and lockout.',
   },
   {
-    q: 'How do daily streaks and Streak Shields work?',
-    a: 'Hit your daily push-up quota in solo tracking or 1v1 duels to extend your streak. Every 7 consecutive days grants a Streak Shield, plus a 12-hour Recovery Duel window if you miss a day.',
+    q: 'How do daily streaks and streak freezes work?',
+    a: 'Do more than 5 push-ups in a day, solo or in online duels, and your streak goes up by 1. A streak freeze you already have saves a day you miss. Get freezes with dumbbells or the VIP Pass.',
   },
   {
-    q: 'How do I unlock avatar muscles, postures, and outfits?',
-    a: 'Physique stages, combat postures, outfits, and cheer emotes unlock through verified rep totals, unbroken streaks, rank promotions, and Coins earned from daily goals.',
+    q: 'How do I get avatar muscles, outfits, and emotes?',
+    a: 'Muscles grow from your counted reps. Outfits, emotes, and gear are in the Shop for dumbbells, and some also for coins. You earn coins in Quick Matches and from new levels and ranks.',
   },
   {
     q: 'How do State and National leaderboards update?',
